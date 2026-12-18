@@ -214,10 +214,13 @@ export async function handleApiRequest(request, env) {
 
   if (request.method === "POST" && path === "/api/login") {
     const body = await request.json().catch(() => ({}));
-    const email = clean(body.email, 120).toLowerCase();
+    const identifier = clean(body.username || body.identifier || body.email, 120).toLowerCase();
     const password = String(body.password || "");
-    if (!email || !password) return json({ error: "أدخل الإيميل وكلمة المرور" }, 400);
-    const user = await db.prepare("SELECT id, email, name, role, password_hash, active FROM users WHERE lower(email)=?").bind(email).first();
+    if (!identifier || !password) return json({ error: "أدخل اسم المستخدم وكلمة المرور" }, 400);
+    // The administrator signs in with the short username "admin".
+    const loginEmail = identifier === "admin" ? clean(env?.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL, 120).toLowerCase() : identifier;
+    const user = await db.prepare("SELECT id, email, name, role, password_hash, active FROM users WHERE lower(email)=? OR lower(name)=? OR lower(email) LIKE ? LIMIT 1")
+      .bind(loginEmail, identifier, identifier + "@%").first();
     if (!user || !user.active || !await verifyPassword(password, user.password_hash)) {
       return json({ error: "بيانات الدخول غير صحيحة أو الحساب موقوف" }, 401);
     }
