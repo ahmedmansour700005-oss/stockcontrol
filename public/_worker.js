@@ -482,7 +482,7 @@ export async function handleApiRequest(request, env) {
     const condition = clean(b.condition,20);
     const item = await db.prepare("SELECT id FROM items WHERE id=?").bind(itemId).first();
     if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع"},400);
-    const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name) VALUES(?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name).run();
+    const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name,color,length_cm,salesperson) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name,clean(b.color,60),Math.floor(num(b.length_cm,0)),clean(b.salesperson,100)).run();
     const id = Number(res.meta?.last_row_id || 0);
     await audit("create","return",id,reason);
     return json({ok:true,id});
