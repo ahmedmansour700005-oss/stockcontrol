@@ -554,10 +554,12 @@ export async function handleApiRequest(request, env) {
     const b = await request.json().catch(() => ({}));
     let itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
     const condition = clean(b.condition,20), salesperson=clean(b.salesperson,100), permit=clean(b.permission_no,80), movementDate=clean(b.movement_date,10);
+    if(!Number.isFinite(qty)||qty<=0||!reason||!VALID_SALESPEOPLE.has(salesperson)||!permit||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate)||!["good","inspect","damaged"].includes(condition)) return json({error:"أكمل الكمية والسبب ورقم الإذن والتاريخ واختر السيلز وحالة البضاعة"},400);
     let item = itemId ? await db.prepare("SELECT id,color FROM items WHERE id=?").bind(itemId).first() : null;
     if (!item && clean(b.item_name,160)) {
       const itemName=clean(b.item_name,160), color=clean(b.color,60);
       item=await db.prepare("SELECT id,color FROM items WHERE name=? AND color=? LIMIT 1").bind(itemName,color).first();
+      if(!item && !color) item=await db.prepare("SELECT id,color FROM items WHERE name=? LIMIT 1").bind(itemName).first();
       if(!item){
         const catRow=await db.prepare("SELECT category FROM fabric_catalog WHERE name=? ORDER BY CASE category WHEN 'تنجيد' THEN 1 WHEN 'ستاير' THEN 2 ELSE 3 END LIMIT 1").bind(itemName).first();
         const catalogCat=catRow?.category || "ستاير", cat=catalogCat==="تنجيد"?"قماش تنجيد":catalogCat==="كارتلات"?"كارتلات":"ستائر";
