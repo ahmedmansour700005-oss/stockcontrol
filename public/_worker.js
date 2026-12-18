@@ -149,7 +149,12 @@ export async function ensureSchema(db, env) {
       "ALTER TABLE warehouse_events ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE showroom_stand_inventory ADD COLUMN permission_no TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE showroom_stand_inventory ADD COLUMN salesperson TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE showroom_stand_inventory ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''"
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN position_no INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN status TEXT NOT NULL DEFAULT 'in_stand'",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN borrowed_to TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN out_at TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN returned_at TEXT NOT NULL DEFAULT ''"
     ]) { try { await db.prepare(q).run(); } catch {} }
     schemaReady = true;
   }
@@ -725,20 +730,45 @@ export async function handleApiRequest(request, env) {
     await db.prepare("UPDATE returns SET transferred_at=CURRENT_TIMESTAMP,transferred_by_name=? WHERE id=?").bind(user.name,id).run();return json({ok:true});
   }
   if (request.method === "GET" && path === "/api/showroom/stands") {
-    const items=(await db.prepare("SELECT * FROM showroom_stand_inventory ORDER BY stand_no,item_name").all()).results||[];return json({items});
+    const items=(await db.prepare("SELECT * FROM showroom_stand_inventory ORDER BY stand_no,position_no,id").all()).results||[];
+    return json({items});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
-    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>10||qty<1||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"راجع اسم الكارتلة ورقم الإذن والسيلز والتاريخ وباقي البيانات"},400);
+    const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1));
+    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||!Number.isInteger(stand)||stand<1||stand>10||qty<1)return json({error:"راجع اسم الكارتلة والنوع والهيد والستاند والكمية"},400);
+    const pos=await db.prepare("SELECT COALESCE(MAX(position_no),0)+1 AS next FROM showroom_stand_inventory WHERE stand_no=?").bind(stand).first();
     await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,'كارتلات',?,?)").bind(name,user.id,user.name).run();
-    await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,permission_no,salesperson,movement_date) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(name,type,head,stand,qty,user.id,user.name,permit,sales,movementDate).run();await audit("add","showroom_stand",stand,name+" × "+qty+" — إذن "+permit+" — "+sales+" — "+movementDate);return json({ok:true});
+    await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,permission_no,salesperson,movement_date,position_no,status) VALUES(?,?,?,?,?,?,?,'','','',?,'in_stand')").bind(name,type,head,stand,qty,user.id,user.name,Number(pos?.next||1)).run();
+    await audit("add","showroom_stand",stand,name+" × "+qty+" — ستاند "+stand+" — ترتيب "+Number(pos?.next||1));
+    return json({ok:true,position_no:Number(pos?.next||1)});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),reason=clean(b.reason,200),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
-    if(!row||qty<=0||qty>Number(row.quantity)||!reason||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"حدد الكارتلة والكمية والسبب ورقم الإذن والسيلز والتاريخ"},400);
-    await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=? WHERE id=?").bind(qty,user.id,user.name,id).run();await audit("remove","showroom_stand",id,reason+" — "+qty+" — إذن "+permit+" — "+sales+" — "+movementDate);return json({ok:true});
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),sales=clean(b.salesperson,100),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
+    if(!row||row.status==="outside"||qty<=0||qty>Number(row.quantity)||!VALID_SALESPEOPLE.has(sales))return json({error:"حدد كارتلة موجودة بالستاند وكمية صحيحة واسم السيلز المستلم"},400);
+    if(qty===Number(row.quantity)){
+      await db.prepare("UPDATE showroom_stand_inventory SET status='outside',borrowed_to=?,out_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(sales,user.id,user.name,id).run();
+    } else {
+      await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,user.id,user.name,id).run();
+      await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,position_no,status,borrowed_to,out_at) VALUES(?,?,?,?,?,?,?,?,'outside',?,CURRENT_TIMESTAMP)").bind(row.item_name,row.cartela_type,row.head_color,row.stand_no,qty,user.id,user.name,row.position_no,sales).run();
+    }
+    await audit("checkout","showroom_stand",id,row.item_name+" × "+qty+" — خرجت مع "+sales+" — من ستاند "+row.stand_no+" ترتيب "+row.position_no);
+    return json({ok:true});
+  }
+  if (request.method === "POST" && path === "/api/showroom/stands/return") {
+    if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
+    if(!row||row.status!=="outside")return json({error:"الكارتلة ليست مسجلة خارج المعرض"},404);
+    const existing=await db.prepare("SELECT id FROM showroom_stand_inventory WHERE status='in_stand' AND stand_no=? AND position_no=? AND item_name=? AND cartela_type=? AND head_color=? ORDER BY id LIMIT 1").bind(row.stand_no,row.position_no,row.item_name,row.cartela_type,row.head_color).first();
+    if(existing){
+      await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity+?,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.quantity,user.id,user.name,existing.id).run();
+      await db.prepare("DELETE FROM showroom_stand_inventory WHERE id=?").bind(id).run();
+    } else {
+      await db.prepare("UPDATE showroom_stand_inventory SET status='in_stand',borrowed_to='',returned_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.name,id).run();
+    }
+    await audit("return","showroom_stand",id,row.item_name+" × "+row.quantity+" — رجعت إلى ستاند "+row.stand_no+" ترتيب "+row.position_no+" بعد خروجها مع "+row.borrowed_to);
+    return json({ok:true,stand_no:Number(row.stand_no),position_no:Number(row.position_no)});
   }
   if (request.method === "GET" && path === "/api/salespeople") {
     const rows=(await db.prepare("SELECT name FROM salespeople WHERE active=1 ORDER BY id").all()).results||[];
