@@ -129,10 +129,9 @@
       <div class="grid" id="kpiGrid"></div>
 
       <div class="tabs">
-        <button type="button" class="secondary active" data-tab="stock">📦 جدول الاستوك</button>
-        <button type="button" class="secondary" data-tab="movements">🔄 سجل الحركات</button><button type="button" class="secondary" data-tab="warehouse">🏬 حركة المخزن</button><button type="button" class="secondary" data-tab="stands">🗂️ استاندات المعرض</button>
-        <button type="button" class="secondary" data-tab="showroom">🎨 الكارتلات</button>
+        <button type="button" class="secondary active" data-tab="warehouse">📦 المخزن</button>
         <button type="button" class="secondary" data-tab="returns">↩️ المرتجعات</button>
+        <button type="button" class="secondary" data-tab="stands">🗂️ Showroom — الأستاندات</button>
         <button type="button" class="secondary hidden" id="auditTabBtn" data-tab="audit">🧾 سجل التدقيق</button>
         <button type="button" class="secondary hidden" id="usersTabBtn" data-tab="users">👥 الحسابات</button>
       </div>
@@ -187,7 +186,7 @@
         </div>
       </section>
 
-      <section id="tabMovements" class="card hidden">
+      <section id="tabMovements" class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:12px">
           <h3 style="margin:0">سجل حركات الفرع والمخزن (آخر 120 حركة)</h3>
           <select id="moveFilter" style="max-width:210px">
@@ -240,17 +239,17 @@
           <button type="button" class="success" id="addReturnBtn">+ تسجيل مرتجع</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>السبب</th><th>حالة البضاعة</th><th>الحالة</th><th>المسؤول</th><th>إجراء</th></tr></thead>
+          <thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>اللون</th><th>السيلز</th><th>السبب</th><th>حالة البضاعة</th><th>الحالة</th><th>المسؤول</th><th>إجراء</th></tr></thead>
           <tbody id="returnsBody"></tbody>
         </table></div>
       </section>
 
-            <section id="tabWarehouse" class="card hidden">
+            <section id="tabWarehouse" class="card">
         <h3>دخول وصرف وقص المخزون</h3><div class="form-grid">
         <div><label>الصنف</label><select id="whItem"></select></div>
         <div><label>النوع</label><select id="whType"><option value="commercial_cartela">كارتلات تجاري</option><option value="consumer_cartela">كارتلات استهلاكي</option><option value="fabric_roll">توب قماش</option><option value="cut_return">تقطيع راجع</option></select></div>
         <div><label>رقم الإذن</label><input id="whPermit"></div><div><label>السيلز</label><select id="whSales"></select></div>
-        <div><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div><label>طول التوب بالسنتيمتر (مثال 5035)</label><input id="whLength" type="number" min="1"></div>
+        <div><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div><label>طول التوب — متر</label><input id="whLengthM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمترات</label><input id="whLengthCm" type="number" min="0" max="99" step="1" value="0"></div>
         <div><button id="whInbound" type="button" class="success">تسجيل دخول</button></div></div>
         <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div>
       </section>
@@ -287,7 +286,7 @@
         </form>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>الاسم</th><th>الإيميل</th><th>الدور</th><th>الحالة</th></tr></thead>
+            <thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>إجراء</th></tr></thead>
             <tbody id="usersBody"></tbody>
           </table>
         </div>
@@ -365,8 +364,7 @@
       const q = $("searchInput").value.trim().toLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
-      const isAdmin = state.user?.role === "admin";
-      const canManageStock = ["admin","warehouse"].includes(state.user?.role);
+      const isAdmin = ["admin","warehouse"].includes(state.user?.role);
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
@@ -443,10 +441,10 @@
       const conditions = {good:"سليمة",inspect:"تحتاج فحص",damaged:"تالفة"};
       $("returnsBody").innerHTML = state.returns.map(x => `<tr>
         <td>${fmtDate(x.created_at)}</td><td>${esc(x.item_name)} (${esc(x.sku)})</td>
-        <td>${x.qty} ${esc(x.unit)}</td><td>${esc(x.reason)}</td><td>${conditions[x.condition] || esc(x.condition)}</td>
+        <td>${x.qty} ${esc(x.unit)}</td><td>${esc(x.color || "—")}</td><td>${esc(x.salesperson || "—")}</td><td>${esc(x.reason)}</td><td>${conditions[x.condition] || esc(x.condition)}</td>
         <td>${labels[x.status] || esc(x.status)}</td><td>${esc(x.created_by_name)}</td>
         <td>${state.user?.role === "admin" && x.status === "pending" ? '<button class="success" data-return-review="' + x.id + '" data-decision="approved_restock">موافقة</button> <button class="warn" data-return-review="' + x.id + '" data-decision="approved_damaged">اعتماد كتالف</button> <button class="danger" data-return-review="' + x.id + '" data-decision="rejected">رفض</button>' : (["admin","warehouse"].includes(state.user?.role) && x.status === "approved_restock" && !x.transferred_at ? '<button class="success" data-return-transfer="' + x.id + '">تحويل للمخزن</button>' : (x.transferred_at ? "تم التحويل بواسطة "+esc(x.transferred_by_name) : "—"))}</td>
-      </tr>`).join("") || '<tr><td colspan="8" class="muted">لا توجد مرتجعات مسجلة</td></tr>';
+      </tr>`).join("") || '<tr><td colspan="10" class="muted">لا توجد مرتجعات مسجلة</td></tr>';
     }
 
     function renderWarehouse(){
@@ -472,6 +470,7 @@
         <td>${esc(u.email)}</td>
         <td>${esc(ROLE_LABEL[u.role] || u.role)}</td>
         <td>${u.active ? '<span class="badge ok">نشط</span>' : '<span class="badge danger">موقوف</span>'}</td>
+        <td><button type="button" class="secondary" data-user-reset="${u.id}">تعيين كلمة مرور</button></td>
       </tr>`).join("");
     }
 
@@ -613,10 +612,10 @@
     $("logoutBtn").onclick = async () => { await api("/api/logout", {}); state.user = null; renderAll(); };
     $("refreshBtn").onclick = () => loadDashboard().catch(e => notify(e.message));
     $("addItemBtn").onclick = () => showItemModal();
-    $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,quantity:Number($("whQty").value||0),length_cm:Number($("whLength").value||0)});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
+    $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,quantity:Number($("whQty").value||0),length_cm:(Number($("whLengthM").value||0)*100+Number($("whLengthCm").value||0))});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSave").onclick=async()=>{try{await api("/api/showroom/stands/save",{item_name:$("standName").value,cartela_type:$("standType").value,head_color:$("standHead").value,stand_no:Number($("standNo").value),quantity:Number($("standQty").value)});notify("تمت إضافة الكارتلة");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSearch").oninput=renderStands;
-    $("warehouseLotsBody").onclick=async e=>{const b=e.target.closest("[data-lot]");if(!b)return;const lot=state.lots.find(x=>x.id===Number(b.dataset.lot));if(!lot)return;const roll=lot.stock_type==="fabric_roll",n=Number(prompt(roll?"طول القص بالسنتيمتر":"الكمية المراد صرفها")),permit=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز المستلم");if(!(n>0)||!permit||!salesperson)return;try{await api(roll?"/api/warehouse/cut":"/api/warehouse/outbound",roll?{lot_id:lot.id,length_cm:n,permission_no:permit,salesperson}:{lot_id:lot.id,quantity:n,permission_no:permit,salesperson});notify("تم تسجيل الحركة");await loadDashboard();}catch(err){notify(err.message);}};
+    $("warehouseLotsBody").onclick=async e=>{const b=e.target.closest("[data-lot]");if(!b)return;const lot=state.lots.find(x=>x.id===Number(b.dataset.lot));if(!lot)return;const roll=lot.stock_type==="fabric_roll",n=roll?(Number(prompt("طول القص بالمتر")||0)*100+Number(prompt("السنتيمترات المتبقية من المتر (0–99)")||0)):Number(prompt("الكمية المراد صرفها")),permit=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز المستلم");if(!(n>0)||!permit||!salesperson)return;try{await api(roll?"/api/warehouse/cut":"/api/warehouse/outbound",roll?{lot_id:lot.id,length_cm:n,permission_no:permit,salesperson}:{lot_id:lot.id,quantity:n,permission_no:permit,salesperson});notify("تم تسجيل الحركة");await loadDashboard();}catch(err){notify(err.message);}};
     $("standsBody").onclick=async e=>{const b=e.target.closest("[data-stand]");if(!b)return;const quantity=Number(prompt("الكمية المراد إزالتها")),reason=prompt("سبب الإزالة أو اسم السيلز المستلم");if(!(quantity>0)||!reason)return;try{await api("/api/showroom/stands/remove",{id:Number(b.dataset.stand),quantity,reason});notify("تم تسجيل الإزالة");await loadDashboard();}catch(err){notify(err.message);}};
     $("addReturnBtn").onclick = async () => {
       const itemId=Number(prompt("رقم الصنف من جدول الاستوك")); const qty=Number(prompt("عدد الأمتار أو الكمية"));
@@ -637,10 +636,10 @@
     document.querySelectorAll("[data-tab]").forEach(btn => btn.onclick = () => {
       state.tab = btn.dataset.tab;
       document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b === btn));
-      $("tabStock").classList.toggle("hidden", state.tab !== "stock");
-      $("tabMovements").classList.toggle("hidden", state.tab !== "movements"); $("tabWarehouse").classList.toggle("hidden",state.tab!=="warehouse"); $("tabStands").classList.toggle("hidden",state.tab!=="stands");
+      $("tabStock").classList.toggle("hidden", state.tab !== "warehouse");
+      $("tabMovements").classList.toggle("hidden", state.tab !== "warehouse"); $("tabWarehouse").classList.toggle("hidden",state.tab!=="warehouse"); $("tabStands").classList.toggle("hidden",state.tab!=="stands");
       $("tabUsers").classList.toggle("hidden", state.tab !== "users");
-      $("tabShowroom").classList.toggle("hidden", state.tab !== "showroom");
+      $("tabShowroom").classList.add("hidden");
       $("tabReturns").classList.toggle("hidden", state.tab !== "returns");
       $("tabAudit").classList.toggle("hidden", state.tab !== "audit");
     });
@@ -700,6 +699,26 @@
       e.target.value = "";
     };
 
+    $("usersBody").onclick = async e => {
+      const btn = e.target.closest("[data-user-reset]");
+      if (!btn) return;
+      const target = state.users.find(x => x.id === Number(btn.dataset.userReset));
+      if (!target) return;
+      const password = prompt("اكتب كلمة المرور المؤقتة الجديدة للحساب");
+      if (!password) return;
+      try {
+        await api("/api/users/save", {
+          username: target.email.replace("@stockcontrol.local", ""),
+          name: target.name,
+          role: target.role,
+          active: Boolean(target.active),
+          password
+        });
+        notify("تم تعيين كلمة المرور. سيُطلب من المستخدم تغييرها عند أول دخول.");
+        await loadDashboard();
+      } catch (err) { notify(err.message); }
+    };
+
     $("userForm").onsubmit = async e => {
       e.preventDefault();
       try {
@@ -719,7 +738,7 @@
       openModal(`
         <h3 style="margin-top:0">تغيير كلمة المرور</h3>
         <form id="passForm" style="display:grid;gap:12px">
-          <div><label>كلمة المرور الحالية</label><input id="curPass" type="password" required></div>
+          <div><label>كلمة المرور الحالية (غير مطلوبة عند أول دخول)</label><input id="curPass" type="password" ${state.user?.must_change_password ? "" : "required"}></div>
           <div><label>كلمة المرور الجديدة (6+ أحرف)</label><input id="newPass" type="password" minlength="6" required></div>
           <div class="row" style="justify-content:flex-end">
             <button type="button" class="secondary" id="pCancel">إلغاء</button>
