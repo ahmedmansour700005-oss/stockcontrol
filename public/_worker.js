@@ -115,6 +115,7 @@ export async function ensureSchema(db, env) {
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS fabric_catalog (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, category TEXT NOT NULL, created_by_id INTEGER NOT NULL DEFAULT 0, created_by_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(name, category))").run();
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'ستائر', color TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'متر', branch_qty REAL NOT NULL DEFAULT 0, warehouse_qty REAL NOT NULL DEFAULT 0, min_branch_qty REAL NOT NULL DEFAULT 10, min_warehouse_qty REAL NOT NULL DEFAULT 20, cost_price REAL NOT NULL DEFAULT 0, sell_price REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
@@ -310,6 +311,42 @@ export async function handleApiRequest(request, env) {
     return json({ user, summary, items, movements, users });
   }
 
+
+  if (request.method === "GET" && path === "/api/catalog") {
+    const rows = (await db.prepare("SELECT id,name,category,created_at FROM fabric_catalog ORDER BY category,name").all()).results || [];
+    return json({ catalog: rows });
+  }
+
+  if (request.method === "POST" && path === "/api/catalog/save") {
+    if (!["admin","warehouse"].includes(user.role)) return json({ error: "غير مصرح بإضافة أسماء للكتالوج" }, 403);
+    const body = await request.json().catch(() => ({}));
+    const name = clean(body.name, 160);
+    const category = clean(body.category, 40);
+    if (!name || !["تنجيد","ستاير","كارتلات"].includes(category)) return json({ error: "اكتب اسم الصنف واختر تصنيفه" }, 400);
+    try {
+      await db.prepare("INSERT INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,category,user.id,user.name).run();
+      return json({ ok: true, created: 1 });
+    } catch {
+      return json({ ok: true, created: 0, duplicate: true, message: "الصنف موجود بالفعل في الكتالوج" });
+    }
+  }
+
+  if (request.method === "POST" && path === "/api/catalog/import") {
+    if (user.role !== "admin") return json({ error: "استيراد الكتالوج متاح للأدمن فقط" }, 403);
+    const body = await request.json().catch(() => ({}));
+    const category = clean(body.category, 40);
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 5000) : [];
+    if (!["تنجيد","ستاير","كارتلات"].includes(category)) return json({ error: "اختر تصنيفًا صحيحًا" }, 400);
+    let created=0, skipped=0;
+    for (const row of rows) {
+      const name = clean(typeof row === "string" ? row : (row.name || row["اسم القماش"] || row["اسم الصنف"] || row["الاسم"] || row.Name),160);
+      if (!name) { skipped++; continue; }
+      const result = await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,category,user.id,user.name).run();
+      if (Number(result.meta?.changes || 0)) created++; else skipped++;
+    }
+    return json({ ok:true, created, skipped });
+  }
+
   if (request.method === "POST" && path === "/api/items/save") {
     if (!["admin","warehouse"].includes(user.role)) return json({ error: "مسؤولو المخزون أو الأدمن فقط يمكنهم إضافة وتعديل الأصناف" }, 403);
     const body = await request.json().catch(() => ({}));
@@ -347,6 +384,7 @@ export async function handleApiRequest(request, env) {
         "INSERT INTO items(sku, name, category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
       ).bind(sku, name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
       const newId = Number(res.meta?.last_row_id || 0);
+      if (newId) { const catalogCategory = category === "قماش تنجيد" || category === "تنجيد" ? "تنجيد" : category === "كارتلات" ? "كارتلات" : "ستاير"; await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,catalogCategory,user.id,user.name).run(); }
       if (newId && (branchQty > 0 || warehouseQty > 0)) {
         await db.prepare(
           "INSERT INTO movements(item_id, type, qty, before_branch, after_branch, before_warehouse, after_warehouse, note, actor_email, actor_name) VALUES(?, 'in_warehouse', ?, 0, ?, 0, ?, 'رصيد افتتاحي', ?, ?)"
