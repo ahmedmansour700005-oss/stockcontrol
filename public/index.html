@@ -213,7 +213,7 @@
                 <th>رقم الإذن</th>
                 <th>السيلز</th>
                 <th>المسؤول</th>
-                <th>ملاحظة</th>
+                <th>ملاحظة</th><th>إجراء</th>
               </tr>
             </thead>
             <tbody id="movementsBody"></tbody>
@@ -255,7 +255,7 @@
         <div><label>رقم الإذن</label><input id="whPermit"></div><div><label>السيلز</label><select id="whSales"></select></div>
         <div><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div><label>طول التوب — متر</label><input id="whLengthM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمترات</label><input id="whLengthCm" type="number" min="0" max="99" step="1" value="0"></div><div><label>تاريخ الحركة</label><input id="whDate" type="date"></div>
         <div><button id="whInbound" type="button" class="success">تسجيل دخول</button></div></div>
-        <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th><th>إجراء</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
       </section>
       <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 10 استاندات</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
         <div class="form-grid"><div><label>ابحث عن اسم الكارتلة من الكتالوج أو اكتب اسمًا جديدًا</label><input id="standName" list="cartelaCatalogOptions" placeholder="ابحث عن كارتلة..."><datalist id="cartelaCatalogOptions"></datalist></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
@@ -370,7 +370,7 @@
       const q = $("searchInput").value.trim().toLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
-      const isAdmin = ["admin","warehouse"].includes(state.user?.role);
+      const isAdmin = state.user?.role === "admin";
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
@@ -423,8 +423,8 @@
         <td>${esc(m.permission_no || "—")}</td>
         <td>${esc(m.salesperson || "—")}</td>
         <td>${esc(m.actor_name || m.actor_email)}</td>
-        <td>${esc(m.note || "—")}</td>
-      </tr>`).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
+        <td>${esc(m.note || "—")}</td><td>${state.user?.role === "admin" ? '<button type="button" class="danger" data-admin-delete-movement="' + m.id + '">حذف الحركة</button>' : "—"}</td>
+      </tr>`).join("") : `<tr><td colspan="11" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
     }
 
     function renderShowroom() {
@@ -464,7 +464,7 @@
       const labels={commercial_cartela:"كارتلات تجاري",consumer_cartela:"كارتلات استهلاكي",fabric_roll:"توب قماش",cut_return:"تقطيع راجع"};
       $("warehouseLotsBody").innerHTML=state.lots.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+labels[x.stock_type]+'</td><td>'+esc(x.permission_no)+'</td><td>'+esc(x.salesperson)+'</td><td>'+esc(x.movement_date||x.created_at||"—")+'</td><td>'+(x.stock_type==="fabric_roll"?(Math.floor(x.length_cm/100)+" م "+x.length_cm%100+" سم"):x.quantity)+'</td><td><button data-lot="'+x.id+'">'+(x.stock_type==="fabric_roll"?"قص توب":"صرف")+'</button></td></tr>').join("")||'<tr><td colspan="7">لا توجد أرصدة مسجلة</td></tr>';
       const eventLabels={inbound:"دخول",outbound:"صرف",cut:"قص توب",return_transfer:"تحويل مرتجع"};
-      $("warehouseEventsBody").innerHTML=(state.warehouseEvents||[]).map(e=>'<tr><td>'+esc(e.movement_date||e.created_at||"—")+'</td><td>'+esc(e.item_name)+'</td><td>'+eventLabels[e.event_type]+'</td><td>'+(e.length_cm?Math.floor(e.length_cm/100)+" م "+e.length_cm%100+" سم":e.quantity)+'</td><td>'+esc(e.permission_no||"—")+'</td><td>'+esc(e.salesperson||"—")+'</td><td>'+esc(e.actor_name||"—")+'</td></tr>').join("")||'<tr><td colspan="7">لا توجد حركات مخزن مسجلة</td></tr>';
+      $("warehouseEventsBody").innerHTML=(state.warehouseEvents||[]).map(e=>'<tr><td>'+esc(e.movement_date||e.created_at||"—")+'</td><td>'+esc(e.item_name)+'</td><td>'+eventLabels[e.event_type]+'</td><td>'+(e.length_cm?Math.floor(e.length_cm/100)+" م "+e.length_cm%100+" سم":e.quantity)+'</td><td>'+esc(e.permission_no||"—")+'</td><td>'+esc(e.salesperson||"—")+'</td><td>'+esc(e.actor_name||"—")+'</td><td>'+(state.user?.role==="admin"?'<button class="danger" data-admin-delete-event="'+e.id+'">حذف الإذن</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="8">لا توجد حركات مخزن مسجلة</td></tr>';
     }
     function renderStands(){
       if(!$("standsBody"))return;const q=($("standSearch").value||"").toLowerCase();const rows=state.stands.filter(x=>!q||x.item_name.toLowerCase().includes(q));
@@ -645,6 +645,22 @@
     $("standName").onchange=()=>{const v=$("standName").value.trim();const hit=(state.catalog||[]).find(c=>c.category==="كارتلات"&&c.name.toLowerCase()===v.toLowerCase());if(hit)notify("تم اختيار الكارتلة من الكتالوج");};
     $("whDate").value = todayISO();
     $("whCatalogSearch").onchange=()=>{const name=$("whCatalogSearch").value.trim();const item=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase());if(item)$("whItem").value=String(item.id);else if(name){$("whItem").value="";notify("سيتم إنشاء الصنف تلقائيًا عند تسجيل دخول الكمية.");}};
+    $("warehouseEventsBody").onclick=async e=>{
+      const b=e.target.closest("[data-admin-delete-event]");if(!b)return;
+      const reason=prompt("اكتب سبب حذف إذن الدخول أو الخروج");
+      if(!reason)return;
+      if(!confirm("تأكيد حذف الإذن؟ سيتم عكس أثره على رصيد المخزن إذا كان ذلك آمنًا."))return;
+      try{await api("/api/admin/delete-warehouse-event",{id:Number(b.dataset.adminDeleteEvent),reason});notify("تم حذف الإذن وتصحيح الرصيد");await loadDashboard();}
+      catch(err){notify(err.message);}
+    };
+    $("movementsBody").onclick=async e=>{
+      const b=e.target.closest("[data-admin-delete-movement]");if(!b)return;
+      const reason=prompt("اكتب سبب حذف الحركة");
+      if(!reason)return;
+      if(!confirm("تأكيد حذف الحركة وعكس أثرها على الرصيد؟"))return;
+      try{await api("/api/admin/delete-movement",{id:Number(b.dataset.adminDeleteMovement),reason});notify("تم حذف الحركة وتصحيح الرصيد");await loadDashboard();}
+      catch(err){notify(err.message);}
+    };
     $("warehouseLotsBody").onclick=async e=>{const b=e.target.closest("[data-lot]");if(!b)return;const lot=state.lots.find(x=>x.id===Number(b.dataset.lot));if(!lot)return;const roll=lot.stock_type==="fabric_roll",n=roll?(Number(prompt("طول القص بالمتر")||0)*100+Number(prompt("السنتيمترات المتبقية من المتر (0–99)")||0)):Number(prompt("الكمية المراد صرفها")),permit=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز المستلم ("+state.salespeople.join("، ")+")"),movement_date=prompt("تاريخ الحركة YYYY-MM-DD",todayISO());if(!(n>0)||!permit||!state.salespeople.includes(salesperson)||!movement_date)return;try{await api(roll?"/api/warehouse/cut":"/api/warehouse/outbound",roll?{lot_id:lot.id,length_cm:n,permission_no:permit,salesperson,movement_date}:{lot_id:lot.id,quantity:n,permission_no:permit,salesperson,movement_date});notify("تم تسجيل الحركة");await loadDashboard();}catch(err){notify(err.message);}};
     $("standsBody").onclick=async e=>{const b=e.target.closest("[data-stand]");if(!b)return;const quantity=Number(prompt("الكمية المراد إزالتها")),reason=prompt("سبب الإزالة أو اسم السيلز المستلم"),permission_no=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز ("+state.salespeople.join("، ")+")"),movement_date=prompt("تاريخ الحركة YYYY-MM-DD",todayISO());if(!(quantity>0)||!reason||!permission_no||!state.salespeople.includes(salesperson)||!movement_date)return;try{await api("/api/showroom/stands/remove",{id:Number(b.dataset.stand),quantity,reason,permission_no,salesperson,movement_date});notify("تم تسجيل الإزالة");await loadDashboard();}catch(err){notify(err.message);}};
     $("addReturnBtn").onclick = () => {
