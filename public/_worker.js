@@ -696,7 +696,7 @@ export async function handleApiRequest(request, env) {
     if(!item)return json({error:"اختار الصنف من الكتالوج أو أضفه أولًا"},400);
     const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name,movement_date) VALUES(?,?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name,movementDate).run(), lot=Number(r.meta?.last_row_id||0);
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'inbound',?,?,?,?,?,?,?,?)").bind(lot,itemId,qty||0,cm,permit,sales,user.id,user.name,"إذن دخول",movementDate).run();
-    if(type!=="fabric_roll"){const before=num(item.warehouse_qty),after=before+qty;await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,itemId).run();await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(itemId,qty,item.branch_qty,item.branch_qty,before,after,"إذن "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();}
+    {const added=type==="fabric_roll"?cm/100:qty,before=num(item.warehouse_qty),after=num(before+added);await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,itemId).run();await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(itemId,added,item.branch_qty,item.branch_qty,before,after,"إذن "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();}
     return json({ok:true,id:lot});
   }
   if (request.method === "POST" && path === "/api/warehouse/outbound") {
@@ -715,8 +715,12 @@ export async function handleApiRequest(request, env) {
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type='fabric_roll'").bind(id).first();
     if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate))return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item||num(item.warehouse_qty)<cm/100)return json({error:"رصيد الصنف الإجمالي لا يسمح بعملية القص"},409);
     await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cm,id).run();
+    const before=num(item.warehouse_qty),after=num(before-cm/100);
+    await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,length_cm,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'cut',?,?,?,?,?,?,?)").bind(id,lot.item_id,cm,permit,sales,user.id,user.name,clean(b.note,300),movementDate).run();
+    await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'sale_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,cm/100,item.branch_qty,item.branch_qty,before,after,"قص توب "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();
     const rem=Number(lot.length_cm)-cm;return json({ok:true,remaining_cm:rem,remaining_m:Math.floor(rem/100),remaining_remainder_cm:rem%100});
   }
   if (request.method === "POST" && path === "/api/returns/transfer") {
