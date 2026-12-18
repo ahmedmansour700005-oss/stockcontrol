@@ -335,7 +335,7 @@
         body: JSON.stringify(body)
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error([data.error, data.detail].filter(Boolean).join(" — ") || "حدث خطأ غير متوقع");
+      if (!res.ok) throw new Error(data.error || "حدث خطأ غير متوقع");
       return data;
     }
 
