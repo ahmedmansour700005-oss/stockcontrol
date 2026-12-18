@@ -99,6 +99,16 @@ export async function ensureSchema(db, env) {
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','branch','warehouse')), password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
+    try { await db.prepare("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0").run(); } catch {}
+    const initialWarehouseUsers = [
+      ["abdelrahman@stockcontrol.local","عبدالرحمن","sc2:pbkdf2-sha256:310000:6f72ae4b86e0dea0928f8a3141381cae:454fd666ac9670ae4034c828d414c3c6a48c597138e0bafd2e9238b8ea78c948"],
+      ["amir@stockcontrol.local","أمير","sc2:pbkdf2-sha256:310000:c3168a0ba4d856a6c4906157dccc2d89:5f01a11113ab3ec718be142a0e6e8e8a26eac7dc5a6b567f058e8415f626a526"],
+      ["mahmoud@stockcontrol.local","محمود","sc2:pbkdf2-sha256:310000:de3c23e212baadf9af5c01f94bc7139d:e4775f96280c7d7133e8ae74afe1d5cda806fe2a312d1bb0aee57871aa2ef8b4"],
+      ["mostafa@stockcontrol.local","مصطفى","sc2:pbkdf2-sha256:310000:d8196bef186a1cf6e3cb6bacad732518:f92267de83e9e9a72f0d0cef1d5506ff0c2add0265e4a4ef93906b61f988e936"]
+    ];
+    for (const [email,name,hash] of initialWarehouseUsers) {
+      await db.prepare("INSERT OR IGNORE INTO users(email,name,role,password_hash,active,must_change_password) VALUES(?,?,'warehouse',?,1,1)").bind(email,name,hash).run();
+    }
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
@@ -141,13 +151,13 @@ async function getSessionUser(request, db) {
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const row = await db.prepare(
-    "SELECT u.id, u.email, u.name, u.role, u.active, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?"
+    "SELECT u.id, u.email, u.name, u.role, u.active, u.must_change_password, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?"
   ).bind(tokenHash).first();
   if (!row || !row.active || Number(row.expires_at) < Date.now()) {
     if (row) await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(tokenHash).run();
     return null;
   }
-  return { id: Number(row.id), email: row.email, name: row.name, role: row.role };
+  return { id: Number(row.id), email: row.email, name: row.name, role: row.role, must_change_password: Number(row.must_change_password || 0) === 1 };
 }
 
 function movementAllowed(role, type) {
@@ -235,12 +245,13 @@ export async function handleApiRequest(request, env) {
     if (String(user.password_hash || "").startsWith("sc1:")) {
       await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPassword(password), user.id).run();
     }
+    const passwordSetup = await db.prepare("SELECT must_change_password FROM users WHERE id=?").bind(user.id).first();
     const token = randomHex(24);
     const tokenHash = await sha256Hex(token);
     const expiresAt = Date.now() + SESSION_TTL_MS;
     await db.prepare("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES(?, ?, ?)").bind(tokenHash, user.id, expiresAt).run();
     return json(
-      { ok: true, user: { id: Number(user.id), email: user.email, name: user.name, role: user.role } },
+      { ok: true, user: { id: Number(user.id), email: user.email, name: user.name, role: user.role, must_change_password: Number(passwordSetup?.must_change_password || 0) === 1 } },
       200,
       { "set-cookie": sessionCookieHeader(token, Math.floor(SESSION_TTL_MS / 1000), request) }
     );
@@ -266,7 +277,7 @@ export async function handleApiRequest(request, env) {
     if (!row || !await verifyPassword(currentPassword, row.password_hash)) {
       return json({ error: "كلمة المرور الحالية غير صحيحة" }, 403);
     }
-    await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPassword(newPassword), user.id).run();
+    await db.prepare("UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?").bind(await hashPassword(newPassword), user.id).run();
     return json({ ok: true });
   }
 
