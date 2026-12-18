@@ -422,7 +422,7 @@ export async function handleApiRequest(request, env) {
     if(lot||ret)return json({error:"لا يمكن حذف الصنف لوجود دفعات مخزن أو مرتجعات مرتبطة به."},409);
     await db.prepare("DELETE FROM movements WHERE item_id=?").bind(id).run();
     const res = await db.prepare("DELETE FROM items WHERE id=?").bind(id).run();
-    await audit("delete","item",id,"حذف الصنف "+item.name+" ("+item.sku+")");
+    await db.prepare("INSERT INTO audit_logs(actor_id,actor_name,action,target_type,target_id,details) VALUES(?,?,?,?,?,?)").bind(user.id,user.name,"delete","item",String(id),"حذف الصنف "+item.name+" ("+item.sku+")").run();
     return json({ ok: true, deleted: Number(res.meta?.changes || 0) });
   }
 
