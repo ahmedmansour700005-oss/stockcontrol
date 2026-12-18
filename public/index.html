@@ -158,6 +158,7 @@
           </div>
           <div class="row">
             <button type="button" class="success hidden" id="addItemBtn">+ إضافة صنف جديد</button>
+            <button type="button" class="secondary hidden" id="catalogBtn">📚 استيراد كتالوج Excel</button>
             <button type="button" class="secondary" id="exportCsvBtn">⬇️ تصدير Excel (CSV)</button>
             <label class="secondary hidden" id="importCsvLabel" style="margin:0;padding:9px 14px;border-radius:10px;cursor:pointer;background:var(--card2);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:700">
               ⬆️ استيراد CSV
@@ -297,9 +298,10 @@
   <div id="modalWrap" class="modal-backdrop hidden"></div>
   <div id="noticeBox" class="notice hidden"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script>
     const $ = id => document.getElementById(id);
-    const state = { user: null, summary: {}, items: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], stands: [], salespeople: [], tab: "stock" };
+    const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], stands: [], salespeople: [], tab: "stock" };
     const ROLE_LABEL = { admin: "أدمن", branch: "موظف فرع", warehouse: "أمين مخزن" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
@@ -484,6 +486,7 @@
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
       $("addItemBtn").classList.toggle("hidden", !canManageStock);
       $("importCsvLabel").classList.toggle("hidden", !canManageStock);
+      $("catalogBtn").classList.toggle("hidden", !isAdmin);
       $("usersTabBtn").classList.toggle("hidden", !isAdmin);
       renderKpis();
       renderItems();
@@ -499,6 +502,7 @@
     async function loadDashboard() {
       const data = await api("/api/dashboard");
       state.user = data.user;
+      state.catalog = (await api("/api/catalog")).catalog || [];
       state.summary = data.summary;
       state.items = data.items;
       state.movements = data.movements;
@@ -522,8 +526,9 @@
         <h3 style="margin-top:0">${item ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}</h3>
         <form id="itemModalForm" class="form-grid">
           <div><label>كود الصنف (SKU)</label><input id="mSku" required value="${esc(x.sku)}"></div>
+          <div style="grid-column:1/-1"><label>ابحث عن اسم القماش في الكتالوج (أو اكتب اسمًا جديدًا)</label><input id="mCatalogSearch" list="fabricCatalogOptions" placeholder="اكتب اسم القماش للبحث..." autocomplete="off"><datalist id="fabricCatalogOptions">${(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("")}</datalist><div class="muted">اختيار اسم من النتائج يحدد التصنيف تلقائيًا. لو مش موجود، اكتب الاسم يدويًا.</div></div>
           <div><label>اسم الصنف</label><input id="mName" required value="${esc(x.name)}"></div>
-          <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
+          <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","كارتلات","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
           <div><label>اللون</label><input id="mColor" value="${esc(x.color)}"></div>
           <div><label>الوحدة</label><select id="mUnit">${["متر","رول","قطعة"].map(u => `<option value="${u}" ${x.unit===u?"selected":""}>${u}</option>`).join("")}</select></div>
           ${item ? "" : `<div><label>رصيد الفرع الابتدائي</label><input id="mBranchQty" type="number" step="0.01" min="0" value="${x.branch_qty}"></div>
@@ -540,6 +545,7 @@
         </form>
       `);
       $("mCancel").onclick = closeModal;
+      $("mCatalogSearch").onchange = () => { const hit=(state.catalog||[]).find(c=>c.name.toLocaleLowerCase() === $("mCatalogSearch").value.trim().toLocaleLowerCase()); if(hit){ $("mName").value=hit.name; $("mCat").value=hit.category==="تنجيد"?"قماش تنجيد":hit.category==="ستاير"?"ستائر":"كارتلات"; } };
       $("itemModalForm").onsubmit = async e => {
         e.preventDefault();
         try {
@@ -612,6 +618,11 @@
     $("logoutBtn").onclick = async () => { await api("/api/logout", {}); state.user = null; renderAll(); };
     $("refreshBtn").onclick = () => loadDashboard().catch(e => notify(e.message));
     $("addItemBtn").onclick = () => showItemModal();
+    $("catalogBtn").onclick = () => {
+      openModal(`<h3 style="margin-top:0">استيراد كتالوج الأقمشة</h3><p class="muted">ارفع ملف Excel يحتوي على أسماء الأقمشة. سيتم استيراد الأسماء فقط دون إضافة أي أرصدة للمخزون.</p><form id="catalogImportForm" style="display:grid;gap:12px"><div><label>تصنيف كل الأسماء الموجودة في الملف</label><select id="catalogCategory"><option value="تنجيد">تنجيد</option><option value="ستاير">ستاير</option><option value="كارتلات">كارتلات</option></select></div><div><label>ملف Excel أو CSV</label><input id="catalogFile" type="file" accept=".xlsx,.xls,.csv" required></div><div class="row" style="justify-content:flex-end"><button type="button" class="secondary" id="catalogCancel">إلغاء</button><button type="submit">استيراد الأسماء</button></div></form>`);
+      $("catalogCancel").onclick=closeModal;
+      $("catalogImportForm").onsubmit=async ev=>{ev.preventDefault();const file=$("catalogFile").files[0];if(!file)return;try{if(!window.XLSX)throw new Error("مكتبة قراءة Excel لم تحمل، حدّث الصفحة وحاول مرة أخرى");const bytes=await file.arrayBuffer();const wb=XLSX.read(bytes,{type:"array"});const sheet=wb.Sheets[wb.SheetNames[0]];const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:""});if(!matrix.length)throw new Error("الملف فارغ");const first=matrix[0].map(v=>String(v).trim().toLowerCase());const nameIndex=first.findIndex(v=>["name","اسم القماش","اسم الصنف","الاسم","القماش","fabric"].includes(v));const rows=matrix.slice(nameIndex>=0?1:0).map(row=>String(row[nameIndex>=0?nameIndex:0]||"").trim()).filter(Boolean);if(!rows.length)throw new Error("لم أجد أسماء في العمود الأول أو عمود الاسم");const result=await api("/api/catalog/import",{category:$("catalogCategory").value,rows});closeModal();notify("تم استيراد "+result.created+" اسم، وتخطي "+result.skipped+" مكرر أو فارغ");await loadDashboard();}catch(err){notify(err.message);} };
+    };
     $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,quantity:Number($("whQty").value||0),length_cm:(Number($("whLengthM").value||0)*100+Number($("whLengthCm").value||0))});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSave").onclick=async()=>{try{await api("/api/showroom/stands/save",{item_name:$("standName").value,cartela_type:$("standType").value,head_color:$("standHead").value,stand_no:Number($("standNo").value),quantity:Number($("standQty").value)});notify("تمت إضافة الكارتلة");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSearch").oninput=renderStands;
