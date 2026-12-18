@@ -540,19 +540,19 @@ export async function handleApiRequest(request, env) {
       await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
       await db.prepare("DELETE FROM warehouse_lots WHERE id=?").bind(lot.id).run();
       await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
-      await db.prepare("DELETE FROM movements WHERE item_id=? AND permission_no=? AND type='in_warehouse' AND note LIKE ?").bind(item.id,ev.permission_no,"%"+ev.permission_no+"%").run();
+      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='in_warehouse' AND note=? ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no,"إذن "+ev.permission_no+" — "+ev.salesperson).run();
     } else if(ev.event_type==="outbound"){
       const next=num(item.warehouse_qty)+num(ev.quantity);
       await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,item.id).run();
       await db.prepare("UPDATE warehouse_lots SET quantity=quantity+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(num(ev.quantity),lot.id).run();
       await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
-      await db.prepare("DELETE FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note LIKE ?").bind(item.id,ev.permission_no,"%"+ev.permission_no+"%").run();
+      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note=? ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no,"إذن صرف "+ev.permission_no+" — "+ev.salesperson).run();
     } else if(ev.event_type==="cut"){
       const restoreCm=num(ev.length_cm),before=num(item.warehouse_qty),after=num(before+restoreCm/100);
       await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(restoreCm,lot.id).run();
       await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
       await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
-      await db.prepare("DELETE FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note LIKE ?").bind(item.id,ev.permission_no,"%قص توب%").run();
+      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note LIKE ? ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no,"قص توب%").run();
     } else if(ev.event_type==="return_transfer"){
       const next=num(item.warehouse_qty)-num(ev.quantity);
       if(next < -0.0001)return json({error:"لا يمكن عكس تحويل المرتجع لأن الكمية لم تعد متاحة بالكامل"},409);
