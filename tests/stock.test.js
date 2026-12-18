@@ -96,12 +96,12 @@ test("applyStockMovement handles warehouse-to-branch transfer and prevents overd
 
 test("StockControl API authenticates admin, creates item, and transfers stock from warehouse to branch", async () => {
   const db = new FakeD1();
-  const env = { DB: db, ADMIN_EMAIL: "ahmed.mansour.700005@gmail.com", ADMIN_PASSWORD: "TestPass123" };
+  const env = { DB: db, ADMIN_EMAIL: "ahmed.mansour.700005@gmail.com", ADMIN_PASSWORD: "TestPass1234" };
 
   const loginRes = await handleApiRequest(new Request("https://stockcontrol-1vf.pages.dev/api/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: "ahmed.mansour.700005@gmail.com", password: "TestPass123" })
+    body: JSON.stringify({ email: "ahmed.mansour.700005@gmail.com", password: "TestPass1234" })
   }), env);
   assert.equal(loginRes.status, 200);
   assert.match(db.users[0].password_hash, /^sc2:pbkdf2-sha256:310000:/);
