@@ -186,3 +186,12 @@ test("roll length arithmetic is handled in integer centimeters", () => {
   assert.equal(Math.floor(remaining / 100), 43);
   assert.equal(remaining % 100, 15);
 });
+
+
+test("warehouse roll inbound and cut keep aggregate meters in sync with centimeters", async () => {
+  const worker = await (await import("node:fs/promises")).readFile(new URL("../public/_worker.js", import.meta.url), "utf8");
+  assert.match(worker, /type==="fabric_roll"\?cm\/100:qty/);
+  assert.match(worker, /before-cm\/100/);
+  assert.match(worker, /before\+restoreCm\/100/);
+  assert.match(worker, /inboundQty=lot\.stock_type==="fabric_roll"\?num\(ev\.length_cm\)\/100:num\(ev\.quantity\)/);
+});
