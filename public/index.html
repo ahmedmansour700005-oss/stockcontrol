@@ -256,13 +256,13 @@
       <section id="tabUsers" class="card hidden">
         <h3 style="margin-top:0">إدارة حسابات الفرع والمخزن</h3>
         <form id="userForm" class="form-grid" style="margin-bottom:14px">
-          <div><label>الإيميل</label><input id="uEmail" type="email" required></div>
+          <div><label>اسم المستخدم</label><input id="uEmail" required placeholder="مثال abdelrahman"></div>
           <div><label>الاسم</label><input id="uName" required></div>
           <div>
             <label>الصلاحية</label>
             <select id="uRole">
+              <option value="warehouse" selected>مسؤول مخزون</option>
               <option value="branch">موظف فرع</option>
-              <option value="warehouse">أمين مخزن</option>
               <option value="admin">أدمن</option>
             </select>
           </div>
@@ -349,7 +349,7 @@
       const q = $("searchInput").value.trim().toLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
-      const isAdmin = state.user?.role === "admin";
+      const isAdmin = ["admin","warehouse"].includes(state.user?.role);
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
@@ -453,15 +453,16 @@
       $("appView").classList.toggle("hidden", !loggedIn);
       if (!loggedIn) return;
       const isAdmin = state.user.role === "admin";
+      const canManageStock = ["admin","warehouse"].includes(state.user.role);
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
-      $("addItemBtn").classList.toggle("hidden", !isAdmin);
-      $("importCsvLabel").classList.toggle("hidden", !isAdmin);
+      $("addItemBtn").classList.toggle("hidden", !canManageStock);
+      $("importCsvLabel").classList.toggle("hidden", !canManageStock);
       $("usersTabBtn").classList.toggle("hidden", !isAdmin);
       renderKpis();
       renderItems();
       renderMovements();
       renderUsers();
-      $("addCartelaBtn").classList.toggle("hidden", !isAdmin);
+      $("addCartelaBtn").classList.toggle("hidden", !canManageStock);
       $("auditTabBtn").classList.toggle("hidden", !isAdmin);
       renderShowroom();
       renderReturns();
@@ -657,7 +658,7 @@
       e.preventDefault();
       try {
         await api("/api/users/save", {
-          email: $("uEmail").value,
+          username: $("uEmail").value,
           name: $("uName").value,
           role: $("uRole").value,
           password: $("uPass").value
