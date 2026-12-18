@@ -104,6 +104,7 @@ test("StockControl API authenticates admin, creates item, and transfers stock fr
     body: JSON.stringify({ email: "ahmed.mansour.700005@gmail.com", password: "TestPass123" })
   }), env);
   assert.equal(loginRes.status, 200);
+  assert.match(db.users[0].password_hash, /^sc2:pbkdf2-sha256:310000:/);
   const cookie = loginRes.headers.get("set-cookie").split(";")[0];
 
   const createRes = await handleApiRequest(new Request("https://stockcontrol-1vf.pages.dev/api/items/save", {
