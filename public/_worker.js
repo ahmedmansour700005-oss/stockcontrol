@@ -39,7 +39,7 @@ function randomHex(byteLen = 16) {
   return [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-const PASSWORD_ITERATIONS = 310000;
+const PASSWORD_ITERATIONS = 100000;
 
 function bytesToHex(bytes) {
   return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -67,7 +67,7 @@ async function verifyPassword(password, stored) {
   const iterations = Number(parts[2]);
   const salt = hexToBytes(parts[3]);
   const expected = hexToBytes(parts[4]);
-  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000 || !salt || !expected) return false;
+  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 100000 || !salt || !expected) return false;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password)), "PBKDF2", false, ["deriveBits"]);
   const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, expected.length * 8));
   if (bits.length !== expected.length) return false;
@@ -101,14 +101,15 @@ export async function ensureSchema(db, env) {
     ).run();
     await db.prepare("CREATE TABLE IF NOT EXISTS user_security (user_id INTEGER PRIMARY KEY, must_change_password INTEGER NOT NULL DEFAULT 0)").run();
     const initialWarehouseUsers = [
-      ["abdelrahman@stockcontrol.local","عبدالرحمن","sc2:pbkdf2-sha256:310000:6f72ae4b86e0dea0928f8a3141381cae:454fd666ac9670ae4034c828d414c3c6a48c597138e0bafd2e9238b8ea78c948"],
-      ["amir@stockcontrol.local","أمير","sc2:pbkdf2-sha256:310000:c3168a0ba4d856a6c4906157dccc2d89:5f01a11113ab3ec718be142a0e6e8e8a26eac7dc5a6b567f058e8415f626a526"],
-      ["mahmoud@stockcontrol.local","محمود","sc2:pbkdf2-sha256:310000:de3c23e212baadf9af5c01f94bc7139d:e4775f96280c7d7133e8ae74afe1d5cda806fe2a312d1bb0aee57871aa2ef8b4"],
-      ["mostafa@stockcontrol.local","مصطفى","sc2:pbkdf2-sha256:310000:d8196bef186a1cf6e3cb6bacad732518:f92267de83e9e9a72f0d0cef1d5506ff0c2add0265e4a4ef93906b61f988e936"]
+      ["abdelrahman@stockcontrol.local","عبدالرحمن","sc2:pbkdf2-sha256:100000:6f72ae4b86e0dea0928f8a3141381cae:656ef0fef0568a2ffd3a358506252783870ba8bb0104caf1a992df8e3b469d80"],
+      ["amir@stockcontrol.local","أمير","sc2:pbkdf2-sha256:100000:c3168a0ba4d856a6c4906157dccc2d89:bccc5a5c919c1920db5d0ff56b67e064a6e6475f6c2e7fed7bfd353fda61c0b4"],
+      ["mahmoud@stockcontrol.local","محمود","sc2:pbkdf2-sha256:100000:de3c23e212baadf9af5c01f94bc7139d:673336f7cbe0627d6d7a91aa5e9ad53afb346bd17f1aac95b5f8e284a488f542"],
+      ["mostafa@stockcontrol.local","مصطفى","sc2:pbkdf2-sha256:100000:d8196bef186a1cf6e3cb6bacad732518:dbfb37a1b14574c241fcdd2af8062a2c8035008d52e5797842b635cbb57dc6af"]
     ];
     for (const [email,name,hash] of initialWarehouseUsers) {
       await db.prepare("INSERT OR IGNORE INTO users(email,name,role,password_hash,active) VALUES(?,?,'warehouse',?,1)").bind(email,name,hash).run();
       await db.prepare("INSERT OR IGNORE INTO user_security(user_id,must_change_password) SELECT id,1 FROM users WHERE email=?").bind(email).run();
+      await db.prepare("UPDATE users SET password_hash=? WHERE email=? AND EXISTS (SELECT 1 FROM user_security WHERE user_id=users.id AND must_change_password=1)").bind(hash,email).run();
     }
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
