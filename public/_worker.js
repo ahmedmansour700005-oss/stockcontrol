@@ -737,7 +737,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1));
-    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||!Number.isInteger(stand)||stand<1||stand>10||qty<1)return json({error:"راجع اسم الكارتلة والنوع والهيد والستاند والكمية"},400);
+    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||!Number.isInteger(stand)||stand<1||stand>11||qty<1)return json({error:"راجع اسم الكارتلة والنوع والهيد والستاند والكمية"},400);
     const pos=await db.prepare("SELECT COALESCE(MAX(position_no),0)+1 AS next FROM showroom_stand_inventory WHERE stand_no=?").bind(stand).first();
     await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,'كارتلات',?,?)").bind(name,user.id,user.name).run();
     await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,permission_no,salesperson,movement_date,position_no,status) VALUES(?,?,?,?,?,?,?,'','','',?,'in_stand')").bind(name,type,head,stand,qty,user.id,user.name,Number(pos?.next||1)).run();
@@ -816,7 +816,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1));
-    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>10||qty<1)return json({error:"راجع بيانات الكارتلة"},400);
+    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>11||qty<1)return json({error:"راجع بيانات الكارتلة"},400);
     await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name) VALUES(?,?,?,?,?,?,?)").bind(name,type,head,stand,qty,user.id,user.name).run();await audit("add","showroom_stand",stand,name+" × "+qty);return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
