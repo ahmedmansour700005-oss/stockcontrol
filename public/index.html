@@ -369,6 +369,7 @@
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
       const isAdmin = state.user?.role === "admin";
+      const canManageStock = ["admin", "warehouse"].includes(state.user?.role);
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
