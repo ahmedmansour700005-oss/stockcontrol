@@ -39,17 +39,41 @@ function randomHex(byteLen = 16) {
   return [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+const PASSWORD_ITERATIONS = 310000;
+
+function bytesToHex(bytes) {
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) return null;
+  return new Uint8Array(hex.match(/.{2}/g).map(x => parseInt(x, 16)));
+}
+
 async function hashPassword(password) {
-  const salt = randomHex(12);
-  const hash = await sha256Hex(`${salt}:${password}`);
-  return `sc1:${salt}:${hash}`;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS }, key, 256);
+  return `sc2:pbkdf2-sha256:${PASSWORD_ITERATIONS}:${bytesToHex(salt)}:${bytesToHex(bits)}`;
 }
 
 async function verifyPassword(password, stored) {
   const parts = String(stored || "").split(":");
-  if (parts.length !== 3 || parts[0] !== "sc1") return false;
-  const candidate = await sha256Hex(`${parts[1]}:${password}`);
-  return candidate === parts[2];
+  if (parts[0] === "sc1" && parts.length === 3) {
+    const candidate = await sha256Hex(`${parts[1]}:${password}`);
+    return candidate === parts[2];
+  }
+  if (parts[0] !== "sc2" || parts[1] !== "pbkdf2-sha256" || parts.length !== 5) return false;
+  const iterations = Number(parts[2]);
+  const salt = hexToBytes(parts[3]);
+  const expected = hexToBytes(parts[4]);
+  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000 || !salt || !expected) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, expected.length * 8));
+  if (bits.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bits.length; i++) diff |= bits[i] ^ expected[i];
+  return diff === 0;
 }
 
 function readCookie(request, name) {
@@ -90,11 +114,15 @@ export async function ensureSchema(db, env) {
   const existingAdmin = await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").first();
   if (!existingAdmin) {
     const adminEmail = clean(env?.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL, 120).toLowerCase();
-    const adminPass = String(env?.ADMIN_PASSWORD || "Stock@2026");
-    const passHash = await hashPassword(adminPass);
-    await db.prepare("INSERT OR IGNORE INTO users(email, name, role, password_hash, active) VALUES(?, ?, 'admin', ?, 1)")
-      .bind(adminEmail, "مدير الاستوك", passHash)
-      .run();
+    // Never create an administrator with a public, hard-coded default password.
+    // Provision the first admin only when ADMIN_PASSWORD is configured as a Cloudflare secret.
+    const adminPass = String(env?.ADMIN_PASSWORD || "");
+    if (adminPass.length >= 12) {
+      const passHash = await hashPassword(adminPass);
+      await db.prepare("INSERT OR IGNORE INTO users(email, name, role, password_hash, active) VALUES(?, ?, 'admin', ?, 1)")
+        .bind(adminEmail, "مدير الاستوك", passHash)
+        .run();
+    }
   }
 }
 
@@ -188,6 +216,10 @@ export async function handleApiRequest(request, env) {
     const user = await db.prepare("SELECT id, email, name, role, password_hash, active FROM users WHERE lower(email)=?").bind(email).first();
     if (!user || !user.active || !await verifyPassword(password, user.password_hash)) {
       return json({ error: "بيانات الدخول غير صحيحة أو الحساب موقوف" }, 401);
+    }
+    // Upgrade legacy SHA-256 password hashes after a successful login.
+    if (String(user.password_hash || "").startsWith("sc1:")) {
+      await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPassword(password), user.id).run();
     }
     const token = randomHex(24);
     const tokenHash = await sha256Hex(token);
