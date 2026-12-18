@@ -495,7 +495,8 @@ export async function handleApiRequest(request, env) {
     const ret = await db.prepare("SELECT * FROM returns WHERE id=? AND status='pending'").bind(id).first();
     if (!ret) return json({error:"المرتجع غير موجود أو تمت مراجعته"},404);
     if (!["approved_restock","approved_damaged","rejected"].includes(decision)) return json({error:"قرار الاعتماد غير صحيح"},400);
-    // اعتماد المرتجع إداري فقط؛ إضافته للمخزن تتم لاحقًا من مسؤول المخزون عبر مسار التحويل.    await db.prepare("UPDATE returns SET status=?,reviewed_by_name=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").bind(decision,user.name,id).run();
+    // اعتماد المرتجع إداري فقط؛ إضافته للمخزن تتم لاحقًا من مسؤول المخزون عبر مسار التحويل.
+    await db.prepare("UPDATE returns SET status=?,reviewed_by_name=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").bind(decision,user.name,id).run();
     await audit("review", "return", id, decision + (note ? " — " + note : ""));
     return json({ok:true});
   }
