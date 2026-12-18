@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stockcontrol",
+  "compatibility_date": "2026-12-18",
+  "pages_build_output_dir": "public",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "stockcontrol-db",
+      "database_id": "0edb306a-0ae2-4aef-9082-61b530f17271"
+    }
+  ]
+}

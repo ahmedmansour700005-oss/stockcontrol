@@ -1,0 +1,406 @@
+const DEFAULT_ADMIN_EMAIL = "ahmed.mansour.700005@gmail.com";
+const SESSION_COOKIE = "sc_session";
+const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+const VALID_TYPES = new Set([
+  "in_warehouse",
+  "in_branch",
+  "transfer_to_branch",
+  "transfer_to_warehouse",
+  "sale_branch",
+  "sale_warehouse",
+  "adjust_branch",
+  "adjust_warehouse"
+]);
+
+const VALID_ROLES = new Set(["admin", "branch", "warehouse"]);
+
+const clean = (v, max = 300) => String(v ?? "").trim().slice(0, max);
+const num = (v, fallback = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : fallback;
+};
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }
+  });
+}
+
+async function sha256Hex(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomHex(byteLen = 16) {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLen));
+  return [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function hashPassword(password) {
+  const salt = randomHex(12);
+  const hash = await sha256Hex(`${salt}:${password}`);
+  return `sc1:${salt}:${hash}`;
+}
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || "").split(":");
+  if (parts.length !== 3 || parts[0] !== "sc1") return false;
+  const candidate = await sha256Hex(`${parts[1]}:${password}`);
+  return candidate === parts[2];
+}
+
+function readCookie(request, name) {
+  const raw = request.headers.get("cookie") || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return "";
+}
+
+function sessionCookieHeader(token, maxAgeSec, request) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
+}
+
+let schemaReady = false;
+export async function ensureSchema(db, env) {
+  if (!schemaReady) {
+    await db.prepare(
+      "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','branch','warehouse')), password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    ).run();
+    await db.prepare(
+      "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    ).run();
+    await db.prepare(
+      "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'ستائر', color TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'متر', branch_qty REAL NOT NULL DEFAULT 0, warehouse_qty REAL NOT NULL DEFAULT 0, min_branch_qty REAL NOT NULL DEFAULT 10, min_warehouse_qty REAL NOT NULL DEFAULT 20, cost_price REAL NOT NULL DEFAULT 0, sell_price REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    ).run();
+    await db.prepare(
+      "CREATE TABLE IF NOT EXISTS movements (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, type TEXT NOT NULL, qty REAL NOT NULL, before_branch REAL NOT NULL, after_branch REAL NOT NULL, before_warehouse REAL NOT NULL, after_warehouse REAL NOT NULL, note TEXT NOT NULL DEFAULT '', actor_email TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    ).run();
+    schemaReady = true;
+  }
+
+  const existingAdmin = await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").first();
+  if (!existingAdmin) {
+    const adminEmail = clean(env?.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL, 120).toLowerCase();
+    const adminPass = String(env?.ADMIN_PASSWORD || "Stock@2026");
+    const passHash = await hashPassword(adminPass);
+    await db.prepare("INSERT OR IGNORE INTO users(email, name, role, password_hash, active) VALUES(?, ?, 'admin', ?, 1)")
+      .bind(adminEmail, "مدير الاستوك", passHash)
+      .run();
+  }
+}
+
+async function getSessionUser(request, db) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const row = await db.prepare(
+    "SELECT u.id, u.email, u.name, u.role, u.active, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?"
+  ).bind(tokenHash).first();
+  if (!row || !row.active || Number(row.expires_at) < Date.now()) {
+    if (row) await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(tokenHash).run();
+    return null;
+  }
+  return { id: Number(row.id), email: row.email, name: row.name, role: row.role };
+}
+
+function movementAllowed(role, type) {
+  if (role === "admin") return true;
+  if (role === "branch") return ["sale_branch", "in_branch", "transfer_to_branch"].includes(type);
+  if (role === "warehouse") return ["in_warehouse", "sale_warehouse", "transfer_to_branch", "transfer_to_warehouse"].includes(type);
+  return false;
+}
+
+export function applyStockMovement(item, type, qtyInput) {
+  const qty = num(qtyInput, NaN);
+  if (!VALID_TYPES.has(type)) return { error: "نوع الحركة غير صحيح" };
+  if (!Number.isFinite(qty) || qty < 0) return { error: "الكمية يجب أن تكون رقمًا صحيحًا" };
+  if (!type.startsWith("adjust_") && qty <= 0) return { error: "الكمية يجب أن تكون أكبر من صفر" };
+
+  let branch = num(item.branch_qty, 0);
+  let warehouse = num(item.warehouse_qty, 0);
+  const beforeBranch = branch;
+  const beforeWarehouse = warehouse;
+
+  if (type === "in_warehouse") warehouse = num(warehouse + qty);
+  else if (type === "in_branch") branch = num(branch + qty);
+  else if (type === "sale_branch") {
+    if (branch < qty) return { error: `رصيد الفرع غير كافٍ (المتاح: ${branch})` };
+    branch = num(branch - qty);
+  } else if (type === "sale_warehouse") {
+    if (warehouse < qty) return { error: `رصيد المخزن غير كافٍ (المتاح: ${warehouse})` };
+    warehouse = num(warehouse - qty);
+  } else if (type === "transfer_to_branch") {
+    if (warehouse < qty) return { error: `رصيد المخزن غير كافٍ للتحويل (المتاح: ${warehouse})` };
+    warehouse = num(warehouse - qty);
+    branch = num(branch + qty);
+  } else if (type === "transfer_to_warehouse") {
+    if (branch < qty) return { error: `رصيد الفرع غير كافٍ للإرجاع للمخزن (المتاح: ${branch})` };
+    branch = num(branch - qty);
+    warehouse = num(warehouse + qty);
+  } else if (type === "adjust_branch") {
+    branch = num(qty);
+  } else if (type === "adjust_warehouse") {
+    warehouse = num(qty);
+  }
+
+  return {
+    beforeBranch,
+    afterBranch: branch,
+    beforeWarehouse,
+    afterWarehouse: warehouse,
+    qty
+  };
+}
+
+export async function handleApiRequest(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const db = env?.DB;
+  if (!db) return json({ error: "قاعدة البيانات D1 غير مربوطة" }, 500);
+
+  if (request.method === "GET" && path === "/api/health") {
+    await ensureSchema(db, env);
+    const count = await db.prepare("SELECT COUNT(*) AS cnt FROM items").first();
+    return json({ ok: true, app: "stockcontrol", items: Number(count?.cnt || 0) });
+  }
+
+  await ensureSchema(db, env);
+
+  if (request.method === "GET" && path === "/api/me") {
+    const user = await getSessionUser(request, db);
+    return json({ user });
+  }
+
+  if (request.method === "POST" && path === "/api/login") {
+    const body = await request.json().catch(() => ({}));
+    const email = clean(body.email, 120).toLowerCase();
+    const password = String(body.password || "");
+    if (!email || !password) return json({ error: "أدخل الإيميل وكلمة المرور" }, 400);
+    const user = await db.prepare("SELECT id, email, name, role, password_hash, active FROM users WHERE lower(email)=?").bind(email).first();
+    if (!user || !user.active || !await verifyPassword(password, user.password_hash)) {
+      return json({ error: "بيانات الدخول غير صحيحة أو الحساب موقوف" }, 401);
+    }
+    const token = randomHex(24);
+    const tokenHash = await sha256Hex(token);
+    const expiresAt = Date.now() + SESSION_TTL_MS;
+    await db.prepare("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES(?, ?, ?)").bind(tokenHash, user.id, expiresAt).run();
+    return json(
+      { ok: true, user: { id: Number(user.id), email: user.email, name: user.name, role: user.role } },
+      200,
+      { "set-cookie": sessionCookieHeader(token, Math.floor(SESSION_TTL_MS / 1000), request) }
+    );
+  }
+
+  if (request.method === "POST" && path === "/api/logout") {
+    const token = readCookie(request, SESSION_COOKIE);
+    if (token) {
+      await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256Hex(token)).run();
+    }
+    return json({ ok: true }, 200, { "set-cookie": sessionCookieHeader("", 0, request) });
+  }
+
+  const user = await getSessionUser(request, db);
+  if (!user) return json({ error: "يجب تسجيل الدخول أولًا" }, 401);
+
+  if (request.method === "POST" && path === "/api/change-password") {
+    const body = await request.json().catch(() => ({}));
+    const currentPassword = String(body.currentPassword || "");
+    const newPassword = String(body.newPassword || "");
+    if (newPassword.length < 6) return json({ error: "كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل" }, 400);
+    const row = await db.prepare("SELECT password_hash FROM users WHERE id=?").bind(user.id).first();
+    if (!row || !await verifyPassword(currentPassword, row.password_hash)) {
+      return json({ error: "كلمة المرور الحالية غير صحيحة" }, 403);
+    }
+    await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPassword(newPassword), user.id).run();
+    return json({ ok: true });
+  }
+
+  if (request.method === "GET" && path === "/api/dashboard") {
+    const items = (await db.prepare("SELECT * FROM items ORDER BY updated_at DESC, id DESC").all()).results || [];
+    const movements = (await db.prepare(
+      "SELECT m.*, i.name AS item_name, i.sku AS item_sku, i.unit AS item_unit FROM movements m LEFT JOIN items i ON i.id=m.item_id ORDER BY m.id DESC LIMIT 120"
+    ).all()).results || [];
+    const users = user.role === "admin"
+      ? (await db.prepare("SELECT id, email, name, role, active, created_at FROM users ORDER BY id ASC").all()).results || []
+      : [];
+    const summary = {
+      totalItems: items.length,
+      branchTotalQty: num(items.reduce((s, x) => s + num(x.branch_qty, 0), 0)),
+      warehouseTotalQty: num(items.reduce((s, x) => s + num(x.warehouse_qty, 0), 0)),
+      lowBranchCount: items.filter(x => num(x.branch_qty, 0) <= num(x.min_branch_qty, 0)).length,
+      lowWarehouseCount: items.filter(x => num(x.warehouse_qty, 0) <= num(x.min_warehouse_qty, 0)).length,
+      stockCostValue: num(items.reduce((s, x) => s + (num(x.branch_qty, 0) + num(x.warehouse_qty, 0)) * num(x.cost_price, 0), 0))
+    };
+    return json({ user, summary, items, movements, users });
+  }
+
+  if (request.method === "POST" && path === "/api/items/save") {
+    if (user.role !== "admin") return json({ error: "الأدمن فقط يضيف أو يعدل بيانات الأصناف" }, 403);
+    const body = await request.json().catch(() => ({}));
+    const id = Number(body.id || 0);
+    const sku = clean(body.sku, 60).toUpperCase();
+    const name = clean(body.name, 160);
+    const category = clean(body.category || "ستائر", 60) || "ستائر";
+    const color = clean(body.color, 60);
+    const unit = clean(body.unit || "متر", 30) || "متر";
+    const branchQty = Math.max(0, num(body.branch_qty, 0));
+    const warehouseQty = Math.max(0, num(body.warehouse_qty, 0));
+    const minBranch = Math.max(0, num(body.min_branch_qty, 10));
+    const minWarehouse = Math.max(0, num(body.min_warehouse_qty, 20));
+    const costPrice = Math.max(0, num(body.cost_price, 0));
+    const sellPrice = Math.max(0, num(body.sell_price, 0));
+    const notes = clean(body.notes, 400);
+
+    if (!sku || !name) return json({ error: "أدخل كود الصنف (SKU) واسم الصنف" }, 400);
+
+    if (id > 0) {
+      const existing = await db.prepare("SELECT * FROM items WHERE id=?").bind(id).first();
+      if (!existing) return json({ error: "الصنف غير موجود" }, 404);
+      try {
+        await db.prepare(
+          "UPDATE items SET sku=?, name=?, category=?, color=?, unit=?, min_branch_qty=?, min_warehouse_qty=?, cost_price=?, sell_price=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+        ).bind(sku, name, category, color, unit, minBranch, minWarehouse, costPrice, sellPrice, notes, id).run();
+      } catch {
+        return json({ error: "كود الصنف (SKU) مستخدم لصنف آخر" }, 409);
+      }
+      return json({ ok: true, id });
+    }
+
+    try {
+      const res = await db.prepare(
+        "INSERT INTO items(sku, name, category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(sku, name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
+      const newId = Number(res.meta?.last_row_id || 0);
+      if (newId && (branchQty > 0 || warehouseQty > 0)) {
+        await db.prepare(
+          "INSERT INTO movements(item_id, type, qty, before_branch, after_branch, before_warehouse, after_warehouse, note, actor_email, actor_name) VALUES(?, 'in_warehouse', ?, 0, ?, 0, ?, 'رصيد افتتاحي', ?, ?)"
+        ).bind(newId, num(branchQty + warehouseQty), branchQty, warehouseQty, user.email, user.name).run();
+      }
+      return json({ ok: true, id: newId });
+    } catch {
+      return json({ error: "كود الصنف (SKU) موجود بالفعل" }, 409);
+    }
+  }
+
+  if (request.method === "POST" && path === "/api/items/delete") {
+    if (user.role !== "admin") return json({ error: "الأدمن فقط يحذف الأصناف" }, 403);
+    const body = await request.json().catch(() => ({}));
+    const id = Number(body.id || 0);
+    if (!id) return json({ error: "رقم الصنف غير صحيح" }, 400);
+    await db.prepare("DELETE FROM movements WHERE item_id=?").bind(id).run();
+    const res = await db.prepare("DELETE FROM items WHERE id=?").bind(id).run();
+    return json({ ok: true, deleted: Number(res.meta?.changes || 0) });
+  }
+
+  if (request.method === "POST" && path === "/api/items/import") {
+    if (user.role !== "admin") return json({ error: "الأدمن فقط يستورد الأصناف" }, 403);
+    const body = await request.json().catch(() => ({}));
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 500) : [];
+    let created = 0;
+    let updated = 0;
+    for (const r of rows) {
+      const sku = clean(r.sku, 60).toUpperCase();
+      const name = clean(r.name, 160);
+      if (!sku || !name) continue;
+      const existing = await db.prepare("SELECT id FROM items WHERE sku=?").bind(sku).first();
+      const category = clean(r.category || "ستائر", 60) || "ستائر";
+      const color = clean(r.color, 60);
+      const unit = clean(r.unit || "متر", 30) || "متر";
+      const branchQty = Math.max(0, num(r.branch_qty, 0));
+      const warehouseQty = Math.max(0, num(r.warehouse_qty, 0));
+      const minBranch = Math.max(0, num(r.min_branch_qty, 10));
+      const minWarehouse = Math.max(0, num(r.min_warehouse_qty, 20));
+      const costPrice = Math.max(0, num(r.cost_price, 0));
+      const sellPrice = Math.max(0, num(r.sell_price, 0));
+      if (existing) {
+        await db.prepare(
+          "UPDATE items SET name=?, category=?, color=?, unit=?, branch_qty=?, warehouse_qty=?, min_branch_qty=?, min_warehouse_qty=?, cost_price=?, sell_price=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+        ).bind(name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, existing.id).run();
+        updated++;
+      } else {
+        await db.prepare(
+          "INSERT INTO items(sku, name, category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+        ).bind(sku, name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice).run();
+        created++;
+      }
+    }
+    return json({ ok: true, created, updated });
+  }
+
+  if (request.method === "POST" && path === "/api/movements/create") {
+    const body = await request.json().catch(() => ({}));
+    const itemId = Number(body.item_id || 0);
+    const type = clean(body.type, 40);
+    const note = clean(body.note, 300);
+    if (!movementAllowed(user.role, type)) return json({ error: "ليست لديك صلاحية تنفيذ هذه الحركة" }, 403);
+    const item = await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
+    if (!item) return json({ error: "الصنف غير موجود" }, 404);
+
+    const calc = applyStockMovement(item, type, body.qty);
+    if (calc.error) return json({ error: calc.error }, 400);
+
+    await db.prepare(
+      "UPDATE items SET branch_qty=?, warehouse_qty=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+    ).bind(calc.afterBranch, calc.afterWarehouse, itemId).run();
+
+    await db.prepare(
+      "INSERT INTO movements(item_id, type, qty, before_branch, after_branch, before_warehouse, after_warehouse, note, actor_email, actor_name) VALUES(?,?,?,?,?,?,?,?,?,?)"
+    ).bind(itemId, type, calc.qty, calc.beforeBranch, calc.afterBranch, calc.beforeWarehouse, calc.afterWarehouse, note, user.email, user.name).run();
+
+    return json({
+      ok: true,
+      branch_qty: calc.afterBranch,
+      warehouse_qty: calc.afterWarehouse
+    });
+  }
+
+  if (request.method === "POST" && path === "/api/users/save") {
+    if (user.role !== "admin") return json({ error: "الأدمن فقط يدير الحسابات" }, 403);
+    const body = await request.json().catch(() => ({}));
+    const email = clean(body.email, 120).toLowerCase();
+    const name = clean(body.name, 100);
+    const role = clean(body.role, 20);
+    const password = String(body.password || "");
+    const active = body.active === false || body.active === 0 ? 0 : 1;
+    if (!email || !name || !VALID_ROLES.has(role)) return json({ error: "أدخل الإيميل والاسم والدور الصحيح" }, 400);
+
+    const existing = await db.prepare("SELECT id FROM users WHERE lower(email)=?").bind(email).first();
+    if (existing) {
+      if (password && password.length < 6) return json({ error: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" }, 400);
+      if (password) {
+        await db.prepare("UPDATE users SET name=?, role=?, active=?, password_hash=? WHERE id=?")
+          .bind(name, role, active, await hashPassword(password), existing.id).run();
+      } else {
+        await db.prepare("UPDATE users SET name=?, role=?, active=? WHERE id=?")
+          .bind(name, role, active, existing.id).run();
+      }
+      return json({ ok: true, id: Number(existing.id) });
+    }
+
+    if (password.length < 6) return json({ error: "كلمة المرور للحساب الجديد يجب أن تكون 6 أحرف على الأقل" }, 400);
+    const res = await db.prepare("INSERT INTO users(email, name, role, password_hash, active) VALUES(?,?,?,?,?)")
+      .bind(email, name, role, await hashPassword(password), active).run();
+    return json({ ok: true, id: Number(res.meta?.last_row_id || 0) });
+  }
+
+  return json({ error: "المسار غير موجود" }, 404);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) {
+      return handleApiRequest(request, env);
+    }
+    return env.ASSETS.fetch(request);
+  }
+};

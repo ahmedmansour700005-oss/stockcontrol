@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>StockControl — إدارة استوك الفرع والمخزن</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #121c30;
+      --card2: #18253f;
+      --border: #253658;
+      --text: #eef3ff;
+      --muted: #93a4c7;
+      --accent: #3b82f6;
+      --accent2: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background: linear-gradient(180deg, #09101d 0%, #0f172a 100%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 18px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 18px; margin-bottom: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; }
+    .badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(59,130,246,0.18); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35);
+    }
+    .badge.ok { background: rgba(16,185,129,0.16); color: #6ee7b7; border-color: rgba(16,185,129,0.35); }
+    .badge.warn { background: rgba(245,158,11,0.16); color: #fcd34d; border-color: rgba(245,158,11,0.35); }
+    .badge.danger { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 16px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .kpi small { color: var(--muted); display: block; margin-bottom: 6px; font-size: 12px; }
+    .kpi strong { font-size: 24px; font-weight: 800; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; margin-bottom: 16px;
+    }
+    input, select, textarea {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px; font-family: inherit;
+    }
+    button {
+      background: var(--accent); color: #fff; border: 0; border-radius: 10px;
+      padding: 9px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
+    }
+    button:hover { filter: brightness(1.08); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.secondary { background: var(--card2); border: 1px solid var(--border); color: var(--text); }
+    button.success { background: var(--accent2); color: #052e1e; }
+    button.warn { background: var(--warn); color: #2b1900; }
+    button.danger { background: var(--danger); color: #fff; }
+    button.active { outline: 2px solid var(--accent); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: right; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 700; white-space: nowrap; }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+    .hidden { display: none !important; }
+    .login-box { max-width: 420px; margin: 60px auto; }
+    .notice {
+      position: fixed; bottom: 18px; left: 18px; z-index: 99;
+      background: #1e293b; border: 1px solid var(--accent); color: var(--text);
+      padding: 12px 16px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      max-width: 360px; font-size: 13px;
+    }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 50;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      width: 100%; max-width: 560px; background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px; max-height: 92vh; overflow-y: auto;
+    }
+    .form-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section id="loginView" class="card login-box">
+      <div class="brand" style="margin-bottom:8px">📦 StockControl</div>
+      <p class="muted" style="margin-top:0">نظام إدارة استوك الفرع والمخزن — سجل الدخول بحسابك للمتابعة</p>
+      <form id="loginForm" style="display:grid;gap:12px">
+        <div>
+          <label>البريد الإلكتروني</label>
+          <input id="loginEmail" type="email" required placeholder="name@example.com">
+        </div>
+        <div>
+          <label>كلمة المرور</label>
+          <input id="loginPass" type="password" required placeholder="••••••••">
+        </div>
+        <button type="submit">دخول إلى لوحة الاستوك</button>
+      </form>
+    </section>
+
+    <section id="appView" class="hidden">
+      <header class="topbar">
+        <div class="brand">
+          <span>📦 StockControl</span>
+          <span class="badge">الفرع + المخزن</span>
+        </div>
+        <div class="row">
+          <span id="userLabel" class="muted"></span>
+          <button type="button" class="secondary" id="refreshBtn">تحديث</button>
+          <button type="button" class="secondary" id="passBtn">تغيير كلمة المرور</button>
+          <button type="button" class="danger" id="logoutBtn">خروج</button>
+        </div>
+      </header>
+
+      <div class="grid" id="kpiGrid"></div>
+
+      <div class="tabs">
+        <button type="button" class="secondary active" data-tab="stock">📦 جدول الاستوك</button>
+        <button type="button" class="secondary" data-tab="movements">🔄 سجل الحركات</button>
+        <button type="button" class="secondary hidden" id="usersTabBtn" data-tab="users">👥 الحسابات</button>
+      </div>
+
+      <section id="tabStock" class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <div class="row" style="flex:1;min-width:240px">
+            <input id="searchInput" type="search" placeholder="ابحث بالاسم أو الكود (SKU) أو اللون..." style="max-width:300px">
+            <select id="catFilter" style="max-width:170px">
+              <option value="">كل التصنيفات</option>
+              <option value="ستائر">ستائر</option>
+              <option value="بلاك أوت">بلاك أوت</option>
+              <option value="شيفون وتول">شيفون وتول</option>
+              <option value="قماش تنجيد">قماش تنجيد</option>
+              <option value="إكسسوار ستائر">إكسسوار ستائر</option>
+              <option value="أخرى">أخرى</option>
+            </select>
+            <select id="alertFilter" style="max-width:190px">
+              <option value="">كل الأصناف</option>
+              <option value="low_branch">نواقص الفرع فقط</option>
+              <option value="low_warehouse">نواقص المخزن فقط</option>
+              <option value="need_transfer">يحتاج تحويل من المخزن</option>
+            </select>
+          </div>
+          <div class="row">
+            <button type="button" class="success hidden" id="addItemBtn">+ إضافة صنف جديد</button>
+            <button type="button" class="secondary" id="exportCsvBtn">⬇️ تصدير Excel (CSV)</button>
+            <label class="secondary hidden" id="importCsvLabel" style="margin:0;padding:9px 14px;border-radius:10px;cursor:pointer;background:var(--card2);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:700">
+              ⬆️ استيراد CSV
+              <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden">
+            </label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الكود</th>
+                <th>الصنف</th>
+                <th>التصنيف</th>
+                <th>اللون</th>
+                <th>رصيد الفرع</th>
+                <th>رصيد المخزن</th>
+                <th>الإجمالي</th>
+                <th>السعر</th>
+                <th>الحالة</th>
+                <th>إجراءات سريعة</th>
+              </tr>
+            </thead>
+            <tbody id="itemsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tabMovements" class="card hidden">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <h3 style="margin:0">سجل حركات الفرع والمخزن (آخر 120 حركة)</h3>
+          <select id="moveFilter" style="max-width:210px">
+            <option value="">كل الحركات</option>
+            <option value="transfer_to_branch">تحويل من المخزن للفرع</option>
+            <option value="sale_branch">سحب / بيع من الفرع</option>
+            <option value="in_warehouse">توريد للمخزن</option>
+            <option value="in_branch">توريد للفرع</option>
+            <option value="sale_warehouse">سحب من المخزن</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>التاريخ</th>
+                <th>الصنف</th>
+                <th>النوع</th>
+                <th>الكمية</th>
+                <th>الفرع (قبل ← بعد)</th>
+                <th>المخزن (قبل ← بعد)</th>
+                <th>المسؤول</th>
+                <th>ملاحظة</th>
+              </tr>
+            </thead>
+            <tbody id="movementsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tabUsers" class="card hidden">
+        <h3 style="margin-top:0">إدارة حسابات الفرع والمخزن</h3>
+        <form id="userForm" class="form-grid" style="margin-bottom:14px">
+          <div><label>الإيميل</label><input id="uEmail" type="email" required></div>
+          <div><label>الاسم</label><input id="uName" required></div>
+          <div>
+            <label>الصلاحية</label>
+            <select id="uRole">
+              <option value="branch">موظف فرع</option>
+              <option value="warehouse">أمين مخزن</option>
+              <option value="admin">أدمن</option>
+            </select>
+          </div>
+          <div><label>كلمة المرور (6+ أحرف)</label><input id="uPass" type="password" placeholder="مطلوبة للحساب الجديد"></div>
+          <div style="display:flex;align-items:end"><button type="submit" style="width:100%">حفظ الحساب</button></div>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>الاسم</th><th>الإيميل</th><th>الدور</th><th>الحالة</th></tr></thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </div>
+
+  <div id="modalWrap" class="modal-backdrop hidden"></div>
+  <div id="noticeBox" class="notice hidden"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const state = { user: null, summary: {}, items: [], movements: [], users: [], tab: "stock" };
+    const ROLE_LABEL = { admin: "أدمن", branch: "موظف فرع", warehouse: "أمين مخزن" };
+    const MOVE_LABEL = {
+      in_warehouse: "توريد للمخزن",
+      in_branch: "توريد للفرع",
+      transfer_to_branch: "تحويل مخزن ← فرع",
+      transfer_to_warehouse: "إرجاع فرع ← مخزن",
+      sale_branch: "سحب / بيع فرع",
+      sale_warehouse: "سحب / بيع مخزن",
+      adjust_branch: "جرد الفرع",
+      adjust_warehouse: "جرد المخزن"
+    };
+
+    const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const fmtDate = v => {
+      if (!v) return "—";
+      const d = new Date(String(v).replace(" ", "T") + "Z");
+      return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString("ar-EG");
+    };
+
+    function notify(msg) {
+      const box = $("noticeBox");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      clearTimeout(notify._t);
+      notify._t = setTimeout(() => box.classList.add("hidden"), 4000);
+    }
+
+    async function api(path, body) {
+      const res = await fetch(path, body === undefined ? {} : {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "حدث خطأ غير متوقع");
+      return data;
+    }
+
+    function openModal(html) {
+      const wrap = $("modalWrap");
+      wrap.innerHTML = `<div class="modal">${html}</div>`;
+      wrap.classList.remove("hidden");
+    }
+    function closeModal() {
+      $("modalWrap").classList.add("hidden");
+      $("modalWrap").innerHTML = "";
+    }
+
+    function renderKpis() {
+      const s = state.summary || {};
+      $("kpiGrid").innerHTML = [
+        ["إجمالي الأصناف", s.totalItems || 0, ""],
+        ["إجمالي رصيد الفرع", s.branchTotalQty || 0, ""],
+        ["إجمالي رصيد المخزن", s.warehouseTotalQty || 0, ""],
+        ["نواقص الفرع", s.lowBranchCount || 0, s.lowBranchCount ? "color:#fca5a5" : "color:#6ee7b7"],
+        ["نواقص المخزن", s.lowWarehouseCount || 0, s.lowWarehouseCount ? "color:#fcd34d" : "color:#6ee7b7"],
+        ["تكلفة الاستوك الكلي", (s.stockCostValue || 0).toLocaleString("ar-EG") + " ج.م", ""]
+      ].map(([label, val, st]) => `<div class="kpi"><small>${label}</small><strong style="${st}">${val}</strong></div>`).join("");
+    }
+
+    function renderItems() {
+      const q = $("searchInput").value.trim().toLowerCase();
+      const cat = $("catFilter").value;
+      const al = $("alertFilter").value;
+      const isAdmin = state.user?.role === "admin";
+      const rows = (state.items || []).filter(x => {
+        if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
+        if (cat && x.category !== cat) return false;
+        if (al === "low_branch" && x.branch_qty > x.min_branch_qty) return false;
+        if (al === "low_warehouse" && x.warehouse_qty > x.min_warehouse_qty) return false;
+        if (al === "need_transfer" && !(x.branch_qty <= x.min_branch_qty && x.warehouse_qty > 0)) return false;
+        return true;
+      });
+      $("itemsBody").innerHTML = rows.length ? rows.map(x => {
+        const lowB = x.branch_qty <= x.min_branch_qty;
+        const lowW = x.warehouse_qty <= x.min_warehouse_qty;
+        const statusBadge = lowB && x.warehouse_qty > 0
+          ? `<span class="badge warn">الفرع ناقص — متاح بالمخزن</span>`
+          : lowB
+            ? `<span class="badge danger">نقص بالفرع</span>`
+            : lowW
+              ? `<span class="badge warn">نقص بالمخزن</span>`
+              : `<span class="badge ok">متوفر</span>`;
+        const total = Math.round((Number(x.branch_qty) + Number(x.warehouse_qty)) * 100) / 100;
+        return `<tr>
+          <td><b>${esc(x.sku)}</b></td>
+          <td><b>${esc(x.name)}</b>${x.notes ? `<div class="muted">${esc(x.notes)}</div>` : ""}</td>
+          <td>${esc(x.category)}</td>
+          <td>${esc(x.color || "—")}</td>
+          <td><b>${x.branch_qty}</b> ${esc(x.unit)} <div class="muted">حد: ${x.min_branch_qty}</div></td>
+          <td><b>${x.warehouse_qty}</b> ${esc(x.unit)} <div class="muted">حد: ${x.min_warehouse_qty}</div></td>
+          <td><b>${total}</b> ${esc(x.unit)}</td>
+          <td>${x.sell_price || 0} ج.م</td>
+          <td>${statusBadge}</td>
+          <td class="row" style="gap:6px">
+            <button type="button" class="secondary" data-move="${x.id}" data-type="transfer_to_branch">تحويل للفرع</button>
+            <button type="button" class="warn" data-move="${x.id}" data-type="sale_branch">سحب فرع</button>
+            <button type="button" class="success" data-move="${x.id}" data-type="in_warehouse">توريد مخزن</button>
+            ${isAdmin ? `<button type="button" class="secondary" data-edit="${x.id}">تعديل</button><button type="button" class="danger" data-del="${x.id}">حذف</button>` : ""}
+          </td>
+        </tr>`;
+      }).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">لا توجد أصناف مطابقة للبحث حاليًا.</td></tr>`;
+    }
+
+    function renderMovements() {
+      const f = $("moveFilter").value;
+      const rows = (state.movements || []).filter(m => !f || m.type === f);
+      $("movementsBody").innerHTML = rows.length ? rows.map(m => `<tr>
+        <td>${esc(fmtDate(m.created_at))}</td>
+        <td><b>${esc(m.item_name || ("#" + m.item_id))}</b><div class="muted">${esc(m.item_sku || "")}</div></td>
+        <td><span class="badge">${esc(MOVE_LABEL[m.type] || m.type)}</span></td>
+        <td><b>${m.qty}</b> ${esc(m.item_unit || "")}</td>
+        <td>${m.before_branch} ← <b>${m.after_branch}</b></td>
+        <td>${m.before_warehouse} ← <b>${m.after_warehouse}</b></td>
+        <td>${esc(m.actor_name || m.actor_email)}</td>
+        <td>${esc(m.note || "—")}</td>
+      </tr>`).join("") : `<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
+    }
+
+    function renderUsers() {
+      if (state.user?.role !== "admin") return;
+      $("usersBody").innerHTML = (state.users || []).map(u => `<tr>
+        <td><b>${esc(u.name)}</b></td>
+        <td>${esc(u.email)}</td>
+        <td>${esc(ROLE_LABEL[u.role] || u.role)}</td>
+        <td>${u.active ? '<span class="badge ok">نشط</span>' : '<span class="badge danger">موقوف</span>'}</td>
+      </tr>`).join("");
+    }
+
+    function renderAll() {
+      const loggedIn = Boolean(state.user);
+      $("loginView").classList.toggle("hidden", loggedIn);
+      $("appView").classList.toggle("hidden", !loggedIn);
+      if (!loggedIn) return;
+      const isAdmin = state.user.role === "admin";
+      $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
+      $("addItemBtn").classList.toggle("hidden", !isAdmin);
+      $("importCsvLabel").classList.toggle("hidden", !isAdmin);
+      $("usersTabBtn").classList.toggle("hidden", !isAdmin);
+      renderKpis();
+      renderItems();
+      renderMovements();
+      renderUsers();
+    }
+
+    async function loadDashboard() {
+      const data = await api("/api/dashboard");
+      state.user = data.user;
+      state.summary = data.summary;
+      state.items = data.items;
+      state.movements = data.movements;
+      state.users = data.users || [];
+      renderAll();
+    }
+
+    function showItemModal(item = null) {
+      const x = item || { sku: "", name: "", category: "ستائر", color: "", unit: "متر", branch_qty: 0, warehouse_qty: 0, min_branch_qty: 10, min_warehouse_qty: 20, cost_price: 0, sell_price: 0, notes: "" };
+      openModal(`
+        <h3 style="margin-top:0">${item ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}</h3>
+        <form id="itemModalForm" class="form-grid">
+          <div><label>كود الصنف (SKU)</label><input id="mSku" required value="${esc(x.sku)}"></div>
+          <div><label>اسم الصنف</label><input id="mName" required value="${esc(x.name)}"></div>
+          <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
+          <div><label>اللون</label><input id="mColor" value="${esc(x.color)}"></div>
+          <div><label>الوحدة</label><select id="mUnit">${["متر","رول","قطعة"].map(u => `<option value="${u}" ${x.unit===u?"selected":""}>${u}</option>`).join("")}</select></div>
+          ${item ? "" : `<div><label>رصيد الفرع الابتدائي</label><input id="mBranchQty" type="number" step="0.01" min="0" value="${x.branch_qty}"></div>
+          <div><label>رصيد المخزن الابتدائي</label><input id="mWarehouseQty" type="number" step="0.01" min="0" value="${x.warehouse_qty}"></div>`}
+          <div><label>الحد الأدنى بالفرع</label><input id="mMinB" type="number" step="0.01" min="0" value="${x.min_branch_qty}"></div>
+          <div><label>الحد الأدنى بالمخزن</label><input id="mMinW" type="number" step="0.01" min="0" value="${x.min_warehouse_qty}"></div>
+          <div><label>سعر التكلفة</label><input id="mCost" type="number" step="0.01" min="0" value="${x.cost_price}"></div>
+          <div><label>سعر البيع</label><input id="mSell" type="number" step="0.01" min="0" value="${x.sell_price}"></div>
+          <div style="grid-column:1/-1"><label>ملاحظات</label><input id="mNotes" value="${esc(x.notes)}"></div>
+          <div class="row" style="grid-column:1/-1;justify-content:flex-end;margin-top:6px">
+            <button type="button" class="secondary" id="mCancel">إلغاء</button>
+            <button type="submit">حفظ الصنف</button>
+          </div>
+        </form>
+      `);
+      $("mCancel").onclick = closeModal;
+      $("itemModalForm").onsubmit = async e => {
+        e.preventDefault();
+        try {
+          await api("/api/items/save", {
+            id: item?.id || 0,
+            sku: $("mSku").value,
+            name: $("mName").value,
+            category: $("mCat").value,
+            color: $("mColor").value,
+            unit: $("mUnit").value,
+            branch_qty: item ? item.branch_qty : Number($("mBranchQty")?.value || 0),
+            warehouse_qty: item ? item.warehouse_qty : Number($("mWarehouseQty")?.value || 0),
+            min_branch_qty: Number($("mMinB").value || 0),
+            min_warehouse_qty: Number($("mMinW").value || 0),
+            cost_price: Number($("mCost").value || 0),
+            sell_price: Number($("mSell").value || 0),
+            notes: $("mNotes").value
+          });
+          closeModal();
+          notify(item ? "تم تحديث الصنف" : "تمت إضافة الصنف");
+          await loadDashboard();
+        } catch (err) { notify(err.message); }
+      };
+    }
+
+    function showMoveModal(item, defaultType) {
+      const role = state.user?.role;
+      const options = Object.entries(MOVE_LABEL).filter(([k]) => {
+        if (role === "admin") return true;
+        if (role === "branch") return ["sale_branch", "in_branch", "transfer_to_branch"].includes(k);
+        return ["in_warehouse", "sale_warehouse", "transfer_to_branch", "transfer_to_warehouse"].includes(k);
+      });
+      openModal(`
+        <h3 style="margin-top:0">تسجيل حركة — ${esc(item.name)} (${esc(item.sku)})</h3>
+        <p class="muted">الفرع الحالي: <b>${item.branch_qty}</b> ${esc(item.unit)} · المخزن الحالي: <b>${item.warehouse_qty}</b> ${esc(item.unit)}</p>
+        <form id="moveModalForm" style="display:grid;gap:12px">
+          <div><label>نوع الحركة</label><select id="mvType">${options.map(([k, l]) => `<option value="${k}" ${k===defaultType?"selected":""}>${l}</option>`).join("")}</select></div>
+          <div><label>الكمية (${esc(item.unit)})</label><input id="mvQty" type="number" step="0.01" min="0" required placeholder="مثال: 15"></div>
+          <div><label>ملاحظة / رقم الفاتورة</label><input id="mvNote" placeholder="مثال: تحويل لأوردر عميل أو جرد"></div>
+          <div class="row" style="justify-content:flex-end">
+            <button type="button" class="secondary" id="mvCancel">إلغاء</button>
+            <button type="submit">تنفيذ الحركة</button>
+          </div>
+        </form>
+      `);
+      $("mvCancel").onclick = closeModal;
+      $("moveModalForm").onsubmit = async e => {
+        e.preventDefault();
+        try {
+          await api("/api/movements/create", {
+            item_id: item.id,
+            type: $("mvType").value,
+            qty: Number($("mvQty").value),
+            note: $("mvNote").value
+          });
+          closeModal();
+          notify("تم تنفيذ حركة الاستوك بنجاح");
+          await loadDashboard();
+        } catch (err) { notify(err.message); }
+      };
+    }
+
+    $("loginForm").onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await api("/api/login", { email: $("loginEmail").value, password: $("loginPass").value });
+        await loadDashboard();
+      } catch (err) { notify(err.message); }
+    };
+    $("logoutBtn").onclick = async () => { await api("/api/logout", {}); state.user = null; renderAll(); };
+    $("refreshBtn").onclick = () => loadDashboard().catch(e => notify(e.message));
+    $("addItemBtn").onclick = () => showItemModal();
+    $("searchInput").oninput = renderItems;
+    $("catFilter").onchange = renderItems;
+    $("alertFilter").onchange = renderItems;
+    $("moveFilter").onchange = renderMovements;
+
+    document.querySelectorAll("[data-tab]").forEach(btn => btn.onclick = () => {
+      state.tab = btn.dataset.tab;
+      document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b === btn));
+      $("tabStock").classList.toggle("hidden", state.tab !== "stock");
+      $("tabMovements").classList.toggle("hidden", state.tab !== "movements");
+      $("tabUsers").classList.toggle("hidden", state.tab !== "users");
+    });
+
+    $("itemsBody").onclick = async e => {
+      const mv = e.target.closest("[data-move]");
+      if (mv) {
+        const item = state.items.find(x => x.id === Number(mv.dataset.move));
+        if (item) showMoveModal(item, mv.dataset.type);
+        return;
+      }
+      const ed = e.target.closest("[data-edit]");
+      if (ed) {
+        const item = state.items.find(x => x.id === Number(ed.dataset.edit));
+        if (item) showItemModal(item);
+        return;
+      }
+      const del = e.target.closest("[data-del]");
+      if (del) {
+        if (!confirm("تأكيد حذف الصنف وسجل حركاته نهائيًا؟")) return;
+        try {
+          await api("/api/items/delete", { id: Number(del.dataset.del) });
+          notify("تم حذف الصنف");
+          await loadDashboard();
+        } catch (err) { notify(err.message); }
+      }
+    };
+
+    $("exportCsvBtn").onclick = () => {
+      const headers = ["sku", "name", "category", "color", "unit", "branch_qty", "warehouse_qty", "min_branch_qty", "min_warehouse_qty", "cost_price", "sell_price"];
+      const lines = [headers.join(","), ...state.items.map(x => headers.map(h => `"${String(x[h] ?? "").replace(/"/g, '""')}"`).join(","))];
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "stockcontrol-" + new Date().toISOString().slice(0, 10) + ".csv";
+      a.click();
+    };
+
+    $("importCsvInput").onchange = async e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = (await file.text()).replace(/^\uFEFF/, "");
+      const lines = text.split(/\r?\n/).filter(Boolean);
+      if (lines.length < 2) return notify("ملف CSV فارغ");
+      const headers = lines[0].split(",").map(h => h.replace(/^"|"$/g, "").trim());
+      const rows = lines.slice(1).map(line => {
+        const cols = line.split(",").map(c => c.replace(/^"|"$/g, "").trim());
+        const obj = {};
+        headers.forEach((h, i) => obj[h] = cols[i] ?? "");
+        return obj;
+      });
+      try {
+        const r = await api("/api/items/import", { rows });
+        notify(`تم الاستيراد: ${r.created} جديد، ${r.updated} محدث`);
+        await loadDashboard();
+      } catch (err) { notify(err.message); }
+      e.target.value = "";
+    };
+
+    $("userForm").onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await api("/api/users/save", {
+          email: $("uEmail").value,
+          name: $("uName").value,
+          role: $("uRole").value,
+          password: $("uPass").value
+        });
+        $("userForm").reset();
+        notify("تم حفظ الحساب بنجاح");
+        await loadDashboard();
+      } catch (err) { notify(err.message); }
+    };
+
+    $("passBtn").onclick = () => {
+      openModal(`
+        <h3 style="margin-top:0">تغيير كلمة المرور</h3>
+        <form id="passForm" style="display:grid;gap:12px">
+          <div><label>كلمة المرور الحالية</label><input id="curPass" type="password" required></div>
+          <div><label>كلمة المرور الجديدة (6+ أحرف)</label><input id="newPass" type="password" minlength="6" required></div>
+          <div class="row" style="justify-content:flex-end">
+            <button type="button" class="secondary" id="pCancel">إلغاء</button>
+            <button type="submit">تحديث</button>
+          </div>
+        </form>
+      `);
+      $("pCancel").onclick = closeModal;
+      $("passForm").onsubmit = async e => {
+        e.preventDefault();
+        try {
+          await api("/api/change-password", { currentPassword: $("curPass").value, newPassword: $("newPass").value });
+          closeModal();
+          notify("تم تحديث كلمة المرور بنجاح");
+        } catch (err) { notify(err.message); }
+      };
+    };
+
+    (async () => {
+      try {
+        const me = await api("/api/me");
+        if (me.user) await loadDashboard();
+        else renderAll();
+      } catch { renderAll(); }
+    })();
+  </script>
+</body>
+</html>
