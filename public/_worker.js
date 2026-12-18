@@ -481,7 +481,7 @@ export async function handleApiRequest(request, env) {
     const itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
     const condition = clean(b.condition,20);
     const item = await db.prepare("SELECT id FROM items WHERE id=?").bind(itemId).first();
-    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع"},400);
+    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !clean(b.salesperson,100) || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع واختر السيلز"},400);
     const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name,color,length_cm,salesperson) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name,clean(b.color,60),Math.floor(num(b.length_cm,0)),clean(b.salesperson,100)).run();
     const id = Number(res.meta?.last_row_id || 0);
     await audit("create","return",id,reason);
@@ -549,6 +549,7 @@ export async function handleApiRequest(request, env) {
     const before=num(item.warehouse_qty),after=before+num(ret.qty);
     await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
     await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'return_to_warehouse',?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,ret.qty,item.branch_qty,item.branch_qty,before,after,"تحويل مرتجع #"+id,user.email,user.name).run();
+    await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'cut_return',?,?,?,0,?,?)").bind(item.id,"RETURN-"+id,ret.salesperson||"",num(ret.qty),user.id,user.name).run();
     await db.prepare("UPDATE returns SET transferred_at=CURRENT_TIMESTAMP,transferred_by_name=? WHERE id=?").bind(user.name,id).run();return json({ok:true});
   }
   if (request.method === "GET" && path === "/api/showroom/stands") {
