@@ -544,6 +544,7 @@
           <div><label>الوحدة</label><select id="mUnit">${["متر","رول","قطعة"].map(u => `<option value="${u}" ${x.unit===u?"selected":""}>${u}</option>`).join("")}</select></div>
           ${item ? `<div><label>الحد الأدنى بالفرع</label><input id="mMinB" type="number" step="0.01" min="0" value="${x.min_branch_qty}"></div><div><label>الحد الأدنى بالمخزن</label><input id="mMinW" type="number" step="0.01" min="0" value="${x.min_warehouse_qty}"></div>` : `<div class="muted" style="grid-column:1/-1">الرصيد يبدأ من صفر، ويتحدث تلقائيًا مع كل حركة دخول أو خروج.</div>`}
 
+          <div><label>سعر التكلفة</label><input id="mCost" type="number" step="0.01" min="0" value="${x.cost_price}"></div>
           <div><label>سعر البيع</label><input id="mSell" type="number" step="0.01" min="0" value="${x.sell_price}"></div>
           <div style="grid-column:1/-1"><label>ملاحظات</label><input id="mNotes" value="${esc(x.notes)}"></div>
           <div class="row" style="grid-column:1/-1;justify-content:flex-end;margin-top:6px">
