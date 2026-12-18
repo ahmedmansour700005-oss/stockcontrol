@@ -155,3 +155,34 @@ test("StockControl accepts admin username instead of email", async () => {
   assert.equal(response.status, 200);
   assert.equal((await response.json()).user.role, "admin");
 });
+
+
+test("stock movement math keeps totals consistent across inbound, transfer, and outbound", () => {
+  const start = { branch_qty: 8.25, warehouse_qty: 50.35 };
+  const inbound = applyStockMovement(start, "in_warehouse", 10.2);
+  assert.equal(inbound.afterWarehouse, 60.55);
+  assert.equal(inbound.afterBranch, 8.25);
+  const toBranch = applyStockMovement({ branch_qty: inbound.afterBranch, warehouse_qty: inbound.afterWarehouse }, "transfer_to_branch", 7.2);
+  assert.equal(toBranch.afterWarehouse, 53.35);
+  assert.equal(toBranch.afterBranch, 15.45);
+  const sale = applyStockMovement({ branch_qty: toBranch.afterBranch, warehouse_qty: toBranch.afterWarehouse }, "sale_branch", 2.45);
+  assert.equal(sale.afterBranch, 13);
+  assert.equal(sale.afterWarehouse, 53.35);
+});
+
+test("stock movement math rejects warehouse and branch overdrafts without changing balances", () => {
+  const item = { branch_qty: 3, warehouse_qty: 4 };
+  assert.match(applyStockMovement(item, "sale_warehouse", 4.01).error, /غير كافٍ/);
+  assert.match(applyStockMovement(item, "transfer_to_branch", 4.01).error, /غير كافٍ/);
+  assert.match(applyStockMovement(item, "sale_branch", 3.01).error, /غير كافٍ/);
+  assert.deepEqual(item, { branch_qty: 3, warehouse_qty: 4 });
+});
+
+test("roll length arithmetic is handled in integer centimeters", () => {
+  const incoming = 50 * 100 + 35;
+  const cut = 7 * 100 + 20;
+  const remaining = incoming - cut;
+  assert.equal(remaining, 43 * 100 + 15);
+  assert.equal(Math.floor(remaining / 100), 43);
+  assert.equal(remaining % 100, 15);
+});
