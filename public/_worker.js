@@ -653,14 +653,14 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
-    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>10||qty<1||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"راجع اسم الكارتلة ورقم الإذن والسيلز والتاريخ وباقي البيانات"},400);
+    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>10||qty<1||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"راجع اسم الكارتلة ورقم الإذن والسيلز والتاريخ وباقي البيانات"},400);
     await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,'كارتلات',?,?)").bind(name,user.id,user.name).run();
     await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,permission_no,salesperson,movement_date) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(name,type,head,stand,qty,user.id,user.name,permit,sales,movementDate).run();await audit("add","showroom_stand",stand,name+" × "+qty+" — إذن "+permit+" — "+sales+" — "+movementDate);return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),reason=clean(b.reason,200),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
-    if(!row||qty<=0||qty>Number(row.quantity)||!reason||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"حدد الكارتلة والكمية والسبب ورقم الإذن والسيلز والتاريخ"},400);
+    if(!row||qty<=0||qty>Number(row.quantity)||!reason||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"حدد الكارتلة والكمية والسبب ورقم الإذن والسيلز والتاريخ"},400);
     await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=? WHERE id=?").bind(qty,user.id,user.name,id).run();await audit("remove","showroom_stand",id,reason+" — "+qty+" — إذن "+permit+" — "+sales+" — "+movementDate);return json({ok:true});
   }
   if (request.method === "GET" && path === "/api/salespeople") {
