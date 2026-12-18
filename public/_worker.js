@@ -501,8 +501,8 @@ export async function handleApiRequest(request, env) {
     const b = await request.json().catch(() => ({}));
     const itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
     const condition = clean(b.condition,20);
-    const item = await db.prepare("SELECT id FROM items WHERE id=?").bind(itemId).first();
-    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !VALID_SALESPEOPLE.has(clean(b.salesperson,100)) || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع واختر السيلز"},400);
+    const item = await db.prepare("SELECT id,color FROM items WHERE id=?").bind(itemId).first();
+    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !VALID_SALESPEOPLE.has(clean(b.salesperson,100)) || clean(b.color,60) !== clean(item?.color,60) || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع واختر السيلز"},400);
     const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name,color,length_cm,salesperson) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name,clean(b.color,60),Math.floor(num(b.length_cm,0)),clean(b.salesperson,100)).run();
     const id = Number(res.meta?.last_row_id || 0);
     await audit("create","return",id,reason);
