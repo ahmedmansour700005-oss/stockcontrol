@@ -570,7 +570,9 @@ export async function handleApiRequest(request, env) {
     const before=num(item.warehouse_qty),after=before+num(ret.qty);
     await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
     await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'return_to_warehouse',?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,ret.qty,item.branch_qty,item.branch_qty,before,after,"تحويل مرتجع #"+id,user.email,user.name).run();
-    await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'cut_return',?,?,?,0,?,?)").bind(item.id,"RETURN-"+id,ret.salesperson||"",num(ret.qty),user.id,user.name).run();
+    const lotRes=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'cut_return',?,?,?,0,?,?)").bind(item.id,"RETURN-"+id,ret.salesperson||"",num(ret.qty),user.id,user.name).run();
+    const lotId=Number(lotRes.meta?.last_row_id||0);
+    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'return_transfer',?,?,?,?,?,?)").bind(lotId,item.id,num(ret.qty),"RETURN-"+id,ret.salesperson||"",user.id,user.name,"تحويل مرتجع #"+id).run();
     await db.prepare("UPDATE returns SET transferred_at=CURRENT_TIMESTAMP,transferred_by_name=? WHERE id=?").bind(user.name,id).run();return json({ok:true});
   }
   if (request.method === "GET" && path === "/api/showroom/stands") {
