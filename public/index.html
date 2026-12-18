@@ -472,6 +472,9 @@
       const q=($("standSearch").value||"").toLowerCase();
       const rows=state.stands.filter(x=>!q||x.item_name.toLowerCase().includes(q));
       $("standsBody").innerHTML=rows.map(x=>{const outside=x.status==="outside";return '<tr><td>'+esc(x.item_name)+'</td><td>'+(x.cartela_type==="leather"?"جلد":"كرتون")+'</td><td>'+({cream:"كريمي",brown:"بني",black:"أسود"}[x.head_color]||"—")+'</td><td>'+x.stand_no+' — '+esc(getStandType(x.stand_no))+'</td><td>'+(x.position_no||"—")+'</td><td>'+x.quantity+'</td><td>'+(outside?'<span class="badge warn">خارج المعرض</span>':'<span class="badge ok">في الستاند</span>')+'</td><td>'+(outside?esc(x.borrowed_to||"—"):"—")+'</td><td>'+esc(x.out_at||x.returned_at||x.updated_at||"—")+'</td><td>'+(outside?'<button class="success" data-stand-return="'+x.id+'">تسجيل رجوع</button>':'<button data-stand="'+x.id+'">إخراج لسيلز</button>')+'</td></tr>'}).join("")||'<tr><td colspan="10">لا توجد كارتلات</td></tr>';
+      const standSelect=$("standNo"),currentStand=standSelect.value;
+      standSelect.innerHTML=Array.from({length:11},(_,i)=>{const n=i+1;return '<option value="'+n+'">'+n+' — '+esc(getStandType(n))+'</option>';}).join("");
+      standSelect.value=currentStand||"1";
       const isAdmin=state.user?.role==="admin";
       $("standConfigPanel").classList.toggle("hidden",!isAdmin);
       if(isAdmin)$("standTypeSettings").innerHTML=Array.from({length:11},(_,i)=>{const n=i+1,v=getStandType(n);return '<div><label>الستاند رقم '+n+'</label><select data-stand-type="'+n+'">'+["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن"].map(t=>'<option value="'+t+'" '+(t===v?'selected':'')+'>'+t+'</option>').join("")+'</select></div>';}).join("");
