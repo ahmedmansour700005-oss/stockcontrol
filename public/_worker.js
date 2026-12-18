@@ -146,7 +146,10 @@ export async function ensureSchema(db, env) {
       "ALTER TABLE returns ADD COLUMN permission_no TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE returns ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE warehouse_lots ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE warehouse_events ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''"
+      "ALTER TABLE warehouse_events ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN permission_no TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN salesperson TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''"
     ]) { try { await db.prepare(q).run(); } catch {} }
     schemaReady = true;
   }
@@ -596,7 +599,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
     if(!["admin","warehouse"].includes(user.role)) return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})), itemId=Number(b.item_id||0), type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
-    if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
+    if((!itemId&&!clean(b.item_name,160))||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     let item=itemId?await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first():null;
     if(!item && clean(b.item_name,160)){
       const itemName=clean(b.item_name,160), catRow=await db.prepare("SELECT category FROM fabric_catalog WHERE name=? ORDER BY CASE category WHEN 'تنجيد' THEN 1 WHEN 'ستاير' THEN 2 ELSE 3 END LIMIT 1").bind(itemName).first();
@@ -649,15 +652,16 @@ export async function handleApiRequest(request, env) {
   }
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1));
-    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>10||qty<1)return json({error:"راجع بيانات الكارتلة"},400);
-    await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name) VALUES(?,?,?,?,?,?,?)").bind(name,type,head,stand,qty,user.id,user.name).run();await audit("add","showroom_stand",stand,name+" × "+qty);return json({ok:true});
+    const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
+    if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>10||qty<1||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"راجع اسم الكارتلة ورقم الإذن والسيلز والتاريخ وباقي البيانات"},400);
+    await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,'كارتلات',?,?)").bind(name,user.id,user.name).run();
+    await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,permission_no,salesperson,movement_date) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(name,type,head,stand,qty,user.id,user.name,permit,sales,movementDate).run();await audit("add","showroom_stand",stand,name+" × "+qty+" — إذن "+permit+" — "+sales+" — "+movementDate);return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),reason=clean(b.reason,200),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
-    if(!row||qty<=0||qty>Number(row.quantity)||!reason)return json({error:"حدد الكارتلة والكمية وسبب الإزالة"},400);
-    await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=? WHERE id=?").bind(qty,user.id,user.name,id).run();await audit("remove","showroom_stand",id,reason+" — "+qty);return json({ok:true});
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),reason=clean(b.reason,200),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
+    if(!row||qty<=0||qty>Number(row.quantity)||!reason||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"حدد الكارتلة والكمية والسبب ورقم الإذن والسيلز والتاريخ"},400);
+    await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=? WHERE id=?").bind(qty,user.id,user.name,id).run();await audit("remove","showroom_stand",id,reason+" — "+qty+" — إذن "+permit+" — "+sales+" — "+movementDate);return json({ok:true});
   }
   if (request.method === "GET" && path === "/api/salespeople") {
     const rows=(await db.prepare("SELECT name FROM salespeople WHERE active=1 ORDER BY id").all()).results||[];
