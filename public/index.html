@@ -101,8 +101,8 @@
       <p class="muted" style="margin-top:0">نظام إدارة استوك الفرع والمخزن — سجل الدخول بحسابك للمتابعة</p>
       <form id="loginForm" style="display:grid;gap:12px">
         <div>
-          <label>البريد الإلكتروني</label>
-          <input id="loginEmail" type="email" required placeholder="name@example.com">
+          <label>اسم المستخدم</label>
+          <input id="loginEmail" type="text" required autocomplete="username" placeholder="admin">
         </div>
         <div>
           <label>كلمة المرور</label>
@@ -575,7 +575,7 @@
     $("loginForm").onsubmit = async e => {
       e.preventDefault();
       try {
-        await api("/api/login", { email: $("loginEmail").value, password: $("loginPass").value });
+        await api("/api/login", { username: $("loginEmail").value, password: $("loginPass").value });
         await loadDashboard();
       } catch (err) { notify(err.message); }
     };
