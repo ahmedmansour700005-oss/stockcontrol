@@ -412,8 +412,8 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/items/delete") {
     if (user.role !== "admin") return json({ error: "الأدمن فقط يحذف الأصناف" }, 403);
     const body = await request.json().catch(() => ({}));
-    const id = Number(body.id || 0);
-    if (!id) return json({ error: "رقم الصنف غير صحيح" }, 400);
+    const id = Number(body.id || 0), reason=clean(body.reason,300);
+    if (!id || !reason) return json({ error: "حدد الصنف وسبب الحذف" }, 400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(id).first();
     if(!item)return json({error:"الصنف غير موجود"},404);
     if(num(item.branch_qty)!==0||num(item.warehouse_qty)!==0)return json({error:"لا يمكن حذف صنف له رصيد. صفّر الرصيد أو عالج الأذون المرتبطة أولًا."},409);
@@ -422,7 +422,7 @@ export async function handleApiRequest(request, env) {
     if(lot||ret)return json({error:"لا يمكن حذف الصنف لوجود دفعات مخزن أو مرتجعات مرتبطة به."},409);
     await db.prepare("DELETE FROM movements WHERE item_id=?").bind(id).run();
     const res = await db.prepare("DELETE FROM items WHERE id=?").bind(id).run();
-    await db.prepare("INSERT INTO audit_logs(actor_id,actor_name,action,target_type,target_id,details) VALUES(?,?,?,?,?,?)").bind(user.id,user.name,"delete","item",String(id),"حذف الصنف "+item.name+" ("+item.sku+")").run();
+    await db.prepare("INSERT INTO audit_logs(actor_id,actor_name,action,target_type,target_id,details) VALUES(?,?,?,?,?,?)").bind(user.id,user.name,"delete","item",String(id),"حذف الصنف "+item.name+" ("+item.sku+") — "+reason).run();
     return json({ ok: true, deleted: Number(res.meta?.changes || 0) });
   }
 
