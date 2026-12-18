@@ -131,6 +131,9 @@ test("StockControl API authenticates admin, creates item, and transfers stock fr
       item_id: created.id,
       type: "transfer_to_branch",
       qty: 25,
+      permission_no: "PERM-001",
+      salesperson: "عبدالرحمن",
+      movement_date: "2026-12-18",
       note: "تحويل لتغطية الفرع"
     })
   }), env);
