@@ -629,7 +629,7 @@ export default {
       return await env.ASSETS.fetch(request);
     } catch (error) {
       console.error("StockControl request failed", url.pathname, error?.stack || error);
-      return json({error:"حدث خطأ غير متوقع", detail:clean(error?.message || error,300)},500);
+      return json({error:"حدث خطأ غير متوقع"},500);
     }
   }
 };
