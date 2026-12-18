@@ -605,11 +605,16 @@ export async function handleApiRequest(request, env) {
     if((!itemId&&!clean(b.item_name,160))||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     let item=itemId?await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first():null;
     if(!item && clean(b.item_name,160)){
-      const itemName=clean(b.item_name,160), catRow=await db.prepare("SELECT category FROM fabric_catalog WHERE name=? ORDER BY CASE category WHEN 'تنجيد' THEN 1 WHEN 'ستاير' THEN 2 ELSE 3 END LIMIT 1").bind(itemName).first();
-      if(!catRow)return json({error:"اختار صنفًا من الكتالوج أو أضفه أولًا"},400);
-      const category=catRow.category==="تنجيد"?"قماش تنجيد":catRow.category==="كارتلات"?"كارتلات":"ستائر", sku="WH-"+Date.now().toString(36).toUpperCase();
-      const made=await db.prepare("INSERT INTO items(sku,name,category,unit,branch_qty,warehouse_qty) VALUES(?,?,?,?,0,0)").bind(sku,itemName,category,category==="كارتلات"?"قطعة":"متر").run();
-      itemId=Number(made.meta?.last_row_id||0); item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
+      const itemName=clean(b.item_name,160);
+      item=await db.prepare("SELECT * FROM items WHERE name=? LIMIT 1").bind(itemName).first();
+      if(!item){
+        const catRow=await db.prepare("SELECT category FROM fabric_catalog WHERE name=? ORDER BY CASE category WHEN 'تنجيد' THEN 1 WHEN 'ستاير' THEN 2 ELSE 3 END LIMIT 1").bind(itemName).first();
+        const catalogCategory=catRow?.category || (type.includes("cartela")?"كارتلات":"ستاير");
+        const category=catalogCategory==="تنجيد"?"قماش تنجيد":catalogCategory==="كارتلات"?"كارتلات":"ستائر", sku="WH-"+Date.now().toString(36).toUpperCase();
+        const made=await db.prepare("INSERT INTO items(sku,name,category,unit,branch_qty,warehouse_qty) VALUES(?,?,?,?,0,0)").bind(sku,itemName,category,category==="كارتلات"?"قطعة":"متر").run();
+        itemId=Number(made.meta?.last_row_id||0); item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
+        await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(itemName,catalogCategory,user.id,user.name).run();
+      } else itemId=item.id;
     }
     if(!item)return json({error:"اختار الصنف من الكتالوج أو أضفه أولًا"},400);
     const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name,movement_date) VALUES(?,?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name,movementDate).run(), lot=Number(r.meta?.last_row_id||0);
