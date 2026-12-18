@@ -14,6 +14,7 @@ const VALID_TYPES = new Set([
 ]);
 
 const VALID_ROLES = new Set(["admin", "branch", "warehouse"]);
+const VALID_SALESPEOPLE = new Set(["عبدالرحمن", "عبدالله", "طارق", "إبراهيم", "محمد", "أحمد"]);
 
 const clean = (v, max = 300) => String(v ?? "").trim().slice(0, max);
 const num = (v, fallback = 0) => {
@@ -501,7 +502,7 @@ export async function handleApiRequest(request, env) {
     const itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
     const condition = clean(b.condition,20);
     const item = await db.prepare("SELECT id FROM items WHERE id=?").bind(itemId).first();
-    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !clean(b.salesperson,100) || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع واختر السيلز"},400);
+    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !VALID_SALESPEOPLE.has(clean(b.salesperson,100)) || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع واختر السيلز"},400);
     const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name,color,length_cm,salesperson) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name,clean(b.color,60),Math.floor(num(b.length_cm,0)),clean(b.salesperson,100)).run();
     const id = Number(res.meta?.last_row_id || 0);
     await audit("create","return",id,reason);
@@ -534,7 +535,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
     if(!["admin","warehouse"].includes(user.role)) return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})), itemId=Number(b.item_id||0), type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
-    if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!sales||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
+    if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first(); if(!item)return json({error:"الصنف غير موجود"},404);
     const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name).run(), lot=Number(r.meta?.last_row_id||0);
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,?,?,?,?,?,?)").bind(lot,itemId,qty||0,cm,permit,sales,user.id,user.name,"إذن دخول").run();
@@ -545,7 +546,7 @@ export async function handleApiRequest(request, env) {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.lot_id||0), qty=num(b.quantity,NaN), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();
-    if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!sales)return json({error:"الكمية أو بيانات الصرف غير صحيحة"},400);
+    if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!VALID_SALESPEOPLE.has(sales))return json({error:"الكمية أو بيانات الصرف غير صحيحة"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item||num(item.warehouse_qty)<qty)return json({error:"رصيد المخزن غير كافٍ"},400);
     await db.prepare("UPDATE warehouse_lots SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,id).run();
     await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,item.id).run();
@@ -556,7 +557,7 @@ export async function handleApiRequest(request, env) {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type='fabric_roll'").bind(id).first();
-    if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!sales)return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
+    if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!VALID_SALESPEOPLE.has(sales))return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
     await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cm,id).run();
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'cut',?,?,?,?,?,?)").bind(id,lot.item_id,cm,permit,sales,user.id,user.name,clean(b.note,300)).run();
     const rem=Number(lot.length_cm)-cm;return json({ok:true,remaining_cm:rem,remaining_m:Math.floor(rem/100),remaining_remainder_cm:rem%100});
