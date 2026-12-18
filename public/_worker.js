@@ -384,6 +384,7 @@ export async function handleApiRequest(request, env) {
         "INSERT INTO items(sku, name, category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
       ).bind(sku, name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
       const newId = Number(res.meta?.last_row_id || 0);
+      if (newId) { const catalogCategory = category === "قماش تنجيد" || category === "تنجيد" ? "تنجيد" : category === "كارتلات" ? "كارتلات" : "ستاير"; await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,catalogCategory,user.id,user.name).run(); }
       if (newId && (branchQty > 0 || warehouseQty > 0)) {
         await db.prepare(
           "INSERT INTO movements(item_id, type, qty, before_branch, after_branch, before_warehouse, after_warehouse, note, actor_email, actor_name) VALUES(?, 'in_warehouse', ?, 0, ?, 0, ?, 'رصيد افتتاحي', ?, ?)"
