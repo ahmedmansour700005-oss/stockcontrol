@@ -414,8 +414,15 @@ export async function handleApiRequest(request, env) {
     const body = await request.json().catch(() => ({}));
     const id = Number(body.id || 0);
     if (!id) return json({ error: "رقم الصنف غير صحيح" }, 400);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(id).first();
+    if(!item)return json({error:"الصنف غير موجود"},404);
+    if(num(item.branch_qty)!==0||num(item.warehouse_qty)!==0)return json({error:"لا يمكن حذف صنف له رصيد. صفّر الرصيد أو عالج الأذون المرتبطة أولًا."},409);
+    const lot=await db.prepare("SELECT id FROM warehouse_lots WHERE item_id=? LIMIT 1").bind(id).first();
+    const ret=await db.prepare("SELECT id FROM returns WHERE item_id=? LIMIT 1").bind(id).first();
+    if(lot||ret)return json({error:"لا يمكن حذف الصنف لوجود دفعات مخزن أو مرتجعات مرتبطة به."},409);
     await db.prepare("DELETE FROM movements WHERE item_id=?").bind(id).run();
     const res = await db.prepare("DELETE FROM items WHERE id=?").bind(id).run();
+    await audit("delete","item",id,"حذف الصنف "+item.name+" ("+item.sku+")");
     return json({ ok: true, deleted: Number(res.meta?.changes || 0) });
   }
 
@@ -487,6 +494,68 @@ export async function handleApiRequest(request, env) {
     await db.prepare("INSERT INTO audit_logs(actor_id, actor_name, action, target_type, target_id, details) VALUES(?,?,?,?,?,?)")
       .bind(user.id, user.name, action, targetType, String(targetId ?? ""), clean(details, 1000)).run();
   };
+
+  if (request.method === "POST" && path === "/api/admin/delete-movement") {
+    if (user.role !== "admin") return json({error:"الحذف متاح للأدمن فقط"},403);
+    const b=await request.json().catch(()=>({})), id=Number(b.id||0), reason=clean(b.reason,300);
+    if(!id||!reason)return json({error:"حدد الحركة وسبب الحذف"},400);
+    const m=await db.prepare("SELECT * FROM movements WHERE id=?").bind(id).first();
+    if(!m)return json({error:"الحركة غير موجودة"},404);
+    const linked=await db.prepare("SELECT id FROM warehouse_events WHERE item_id=? AND permission_no=? LIMIT 1").bind(m.item_id,m.permission_no||"").first();
+    if(linked)return json({error:"هذه الحركة مرتبطة بإذن مخزن. احذف الإذن من سجل حركات المخزن حتى يتم تصحيح الرصيد والدفعة معًا."},409);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(m.item_id).first();
+    if(!item)return json({error:"الصنف المرتبط بالحركة غير موجود"},404);
+    const branchDelta=num(m.after_branch)-num(m.before_branch), warehouseDelta=num(m.after_warehouse)-num(m.before_warehouse);
+    const nextBranch=num(item.branch_qty)-branchDelta, nextWarehouse=num(item.warehouse_qty)-warehouseDelta;
+    if(nextBranch < -0.0001 || nextWarehouse < -0.0001)return json({error:"لا يمكن عكس الحركة لأن الرصيد الحالي لا يسمح بذلك. راجع الحركات الأحدث أولًا."},409);
+    await db.prepare("UPDATE items SET branch_qty=?,warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,nextBranch),Math.max(0,nextWarehouse),item.id).run();
+    await db.prepare("DELETE FROM movements WHERE id=?").bind(id).run();
+    await audit("delete","movement",id,"حذف حركة "+m.type+" للصنف #"+m.item_id+" — "+reason+"؛ تم عكس أثرها على الرصيد");
+    return json({ok:true});
+  }
+
+  if (request.method === "POST" && path === "/api/admin/delete-warehouse-event") {
+    if (user.role !== "admin") return json({error:"الحذف متاح للأدمن فقط"},403);
+    const b=await request.json().catch(()=>({})), id=Number(b.id||0), reason=clean(b.reason,300);
+    if(!id||!reason)return json({error:"حدد الإذن وسبب الحذف"},400);
+    const ev=await db.prepare("SELECT * FROM warehouse_events WHERE id=?").bind(id).first();
+    if(!ev)return json({error:"الإذن غير موجود"},404);
+    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(ev.lot_id).first();
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(ev.item_id).first();
+    if(!lot||!item)return json({error:"بيانات الدفعة أو الصنف غير مكتملة"},409);
+    if(ev.event_type==="inbound"){
+      const later=await db.prepare("SELECT id FROM warehouse_events WHERE lot_id=? AND id<>? LIMIT 1").bind(ev.lot_id,id).first();
+      if(later)return json({error:"لا يمكن حذف إذن الدخول لأن عليه عمليات صرف أو قص. احذف العمليات التابعة أولًا."},409);
+      if(lot.stock_type!=="fabric_roll"){
+        const next=num(item.warehouse_qty)-num(ev.quantity);
+        if(next < -0.0001)return json({error:"الرصيد الحالي لا يسمح بعكس إذن الدخول"},409);
+        await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
+      }
+      await db.prepare("DELETE FROM warehouse_lots WHERE id=?").bind(lot.id).run();
+      await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
+      if(lot.stock_type!=="fabric_roll") await db.prepare("DELETE FROM movements WHERE item_id=? AND permission_no=? AND type='in_warehouse' AND note LIKE ?").bind(item.id,ev.permission_no,"%"+ev.permission_no+"%").run();
+    } else if(ev.event_type==="outbound"){
+      const next=num(item.warehouse_qty)+num(ev.quantity);
+      await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,item.id).run();
+      await db.prepare("UPDATE warehouse_lots SET quantity=quantity+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(num(ev.quantity),lot.id).run();
+      await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
+      await db.prepare("DELETE FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note LIKE ?").bind(item.id,ev.permission_no,"%"+ev.permission_no+"%").run();
+    } else if(ev.event_type==="cut"){
+      await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(num(ev.length_cm),lot.id).run();
+      await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
+    } else if(ev.event_type==="return_transfer"){
+      const next=num(item.warehouse_qty)-num(ev.quantity);
+      if(next < -0.0001)return json({error:"لا يمكن عكس تحويل المرتجع لأن الكمية لم تعد متاحة بالكامل"},409);
+      await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
+      await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
+      await db.prepare("DELETE FROM warehouse_lots WHERE id=?").bind(lot.id).run();
+      await db.prepare("DELETE FROM movements WHERE item_id=? AND note=?").bind(item.id,"تحويل مرتجع #"+clean(ev.note.match(/#(\d+)/)?.[1]||"",30)).run();
+      const retId=Number((ev.note.match(/#(\d+)/)||[])[1]||0);
+      if(retId) await db.prepare("UPDATE returns SET transferred_at='',transferred_by_name='' WHERE id=?").bind(retId).run();
+    } else return json({error:"نوع الحركة غير مدعوم للحذف الآمن"},400);
+    await audit("delete","warehouse_permission",id,"حذف إذن "+ev.permission_no+" ("+ev.event_type+") للصنف "+item.name+" — "+reason+"؛ تم عكس أثره على المخزن");
+    return json({ok:true});
+  }
 
   if (request.method === "GET" && path === "/api/showroom") {
     const rows = (await db.prepare("SELECT c.*, i.name AS item_name, i.warehouse_qty, i.unit FROM cartelas c LEFT JOIN items i ON i.sku=c.linked_sku ORDER BY c.updated_at DESC, c.id DESC").all()).results || [];
