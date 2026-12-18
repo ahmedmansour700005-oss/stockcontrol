@@ -514,6 +514,7 @@
       state.returns = returns.returns || [];
       state.audit = audit.logs || []; state.lots=warehouse.lots||[]; state.stands=stands.items||[]; state.salespeople=sales.salespeople||[];
       renderAll(); renderWarehouse(); renderStands();
+      if (state.user?.must_change_password) $("passBtn").click();
     }
 
     function showItemModal(item = null) {
@@ -732,6 +733,7 @@
         try {
           await api("/api/change-password", { currentPassword: $("curPass").value, newPassword: $("newPass").value });
           closeModal();
+          state.user.must_change_password = false;
           notify("تم تحديث كلمة المرور بنجاح");
         } catch (err) { notify(err.message); }
       };
