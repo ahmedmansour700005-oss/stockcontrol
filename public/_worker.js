@@ -108,6 +108,9 @@ export async function ensureSchema(db, env) {
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS movements (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, type TEXT NOT NULL, qty REAL NOT NULL, before_branch REAL NOT NULL, after_branch REAL NOT NULL, before_warehouse REAL NOT NULL, after_warehouse REAL NOT NULL, note TEXT NOT NULL DEFAULT '', actor_email TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS cartelas (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'ستائر', linked_sku TEXT NOT NULL DEFAULT '', stand_location TEXT NOT NULL DEFAULT '', colors_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS returns (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, qty REAL NOT NULL, reason TEXT NOT NULL, condition TEXT NOT NULL CHECK(condition IN ('good','inspect','damaged')), status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved_restock','approved_damaged','rejected')), invoice_ref TEXT NOT NULL DEFAULT '', created_by_id INTEGER NOT NULL, created_by_name TEXT NOT NULL, reviewed_by_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT NOT NULL DEFAULT '')").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER, actor_name TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     schemaReady = true;
   }
 
@@ -393,6 +396,76 @@ export async function handleApiRequest(request, env) {
       branch_qty: calc.afterBranch,
       warehouse_qty: calc.afterWarehouse
     });
+  }
+
+  const audit = async (action, targetType, targetId, details = "") => {
+    await db.prepare("INSERT INTO audit_logs(actor_id, actor_name, action, target_type, target_id, details) VALUES(?,?,?,?,?,?)")
+      .bind(user.id, user.name, action, targetType, String(targetId ?? ""), clean(details, 1000)).run();
+  };
+
+  if (request.method === "GET" && path === "/api/showroom") {
+    const rows = (await db.prepare("SELECT c.*, i.name AS item_name, i.warehouse_qty, i.unit FROM cartelas c LEFT JOIN items i ON i.sku=c.linked_sku ORDER BY c.updated_at DESC, c.id DESC").all()).results || [];
+    return json({ cartelas: rows });
+  }
+
+  if (request.method === "POST" && path === "/api/showroom/save") {
+    if (user.role !== "admin") return json({ error: "ليست لديك صلاحية إدارة الكارتلات" }, 403);
+    const b = await request.json().catch(() => ({}));
+    const id = Number(b.id || 0), code = clean(b.code, 60).toUpperCase(), title = clean(b.title, 160);
+    const status = clean(b.status || "active", 30);
+    if (!code || !title || !["active","updating","needs_refill","with_client","archived"].includes(status)) return json({error:"بيانات الكارتلة غير مكتملة"},400);
+    if (b.linked_sku) {
+      const item = await db.prepare("SELECT id FROM items WHERE sku=?").bind(clean(b.linked_sku,60).toUpperCase()).first();
+      if (!item) return json({error:"كود الصنف المرتبط غير موجود"},400);
+    }
+    try {
+      if (id) await db.prepare("UPDATE cartelas SET code=?,title=?,category=?,linked_sku=?,stand_location=?,colors_count=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(code,title,clean(b.category||"ستائر",60),clean(b.linked_sku,60).toUpperCase(),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400),id).run();
+      else await db.prepare("INSERT INTO cartelas(code,title,category,linked_sku,stand_location,colors_count,status,notes) VALUES(?,?,?,?,?,?,?,?)").bind(code,title,clean(b.category||"ستائر",60),clean(b.linked_sku,60).toUpperCase(),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400)).run();
+    } catch { return json({error:"كود الكارتلة مستخدم بالفعل"},409); }
+    await audit(id ? "update" : "create", "cartela", id || code, title);
+    return json({ok:true});
+  }
+
+  if (request.method === "GET" && path === "/api/returns") {
+    const rows = (await db.prepare("SELECT r.*, i.sku, i.name AS item_name, i.unit FROM returns r JOIN items i ON i.id=r.item_id ORDER BY r.id DESC LIMIT 200").all()).results || [];
+    return json({returns:rows});
+  }
+
+  if (request.method === "POST" && path === "/api/returns/create") {
+    const b = await request.json().catch(() => ({}));
+    const itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
+    const condition = clean(b.condition,20);
+    const item = await db.prepare("SELECT id FROM items WHERE id=?").bind(itemId).first();
+    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع"},400);
+    const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name) VALUES(?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name).run();
+    const id = Number(res.meta?.last_row_id || 0);
+    await audit("create","return",id,reason);
+    return json({ok:true,id});
+  }
+
+  if (request.method === "POST" && path === "/api/returns/review") {
+    if (user.role !== "admin") return json({error:"اعتماد المرتجعات للأدمن فقط حاليًا"},403);
+    const b = await request.json().catch(() => ({}));
+    const id = Number(b.id || 0), decision = clean(b.decision,30), note = clean(b.note,300);
+    const ret = await db.prepare("SELECT * FROM returns WHERE id=? AND status='pending'").bind(id).first();
+    if (!ret) return json({error:"المرتجع غير موجود أو تمت مراجعته"},404);
+    if (!["approved_restock","approved_damaged","rejected"].includes(decision)) return json({error:"قرار الاعتماد غير صحيح"},400);
+    if (decision === "approved_restock") {
+      const item = await db.prepare("SELECT * FROM items WHERE id=?").bind(ret.item_id).first();
+      if (!item) return json({error:"الصنف المرتبط غير موجود"},404);
+      const before = num(item.warehouse_qty), after = num(before + num(ret.qty));
+      await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
+      await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'return_to_warehouse',?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,ret.qty,item.branch_qty,item.branch_qty,before,after,"مرتجع #"+id+" "+note,user.email,user.name).run();
+    }
+    await db.prepare("UPDATE returns SET status=?,reviewed_by_name=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").bind(decision,user.name,id).run();
+    await audit("review", "return", id, decision + (note ? " — " + note : ""));
+    return json({ok:true});
+  }
+
+  if (request.method === "GET" && path === "/api/audit") {
+    if (user.role !== "admin") return json({error:"غير مصرح"},403);
+    const rows = (await db.prepare("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 250").all()).results || [];
+    return json({logs:rows});
   }
 
   if (request.method === "POST" && path === "/api/users/save") {
