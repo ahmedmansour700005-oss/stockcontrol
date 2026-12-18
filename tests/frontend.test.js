@@ -11,3 +11,19 @@ test("StockControl browser script has valid JavaScript syntax", async () => {
     assert.doesNotThrow(() => new vm.Script(script[1]), "Inline application script must parse");
   }
 });
+
+
+test("stock action buttons have a scoped permission flag and return form handler matches its form id", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const renderItems = html.slice(html.indexOf("function renderItems()"), html.indexOf("function renderMovements()"));
+  assert.match(renderItems, /const canManageStock = \["admin", "warehouse"\]\.includes\(state\.user\?\.role\)/);
+  assert.match(html, /<form id="returnForm"/);
+  assert.match(html, /\$\("returnForm"\)\.onsubmit/);
+  assert.doesNotMatch(html, /\$\("retForm"\)\.onsubmit/);
+});
+
+test("all twelve showroom stands are offered in the stand selector", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(html, /Array\.from\(\{length:12\}/);
+  assert.match(html, /data-stand-type/);
+});
