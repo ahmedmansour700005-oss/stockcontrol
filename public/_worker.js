@@ -369,7 +369,8 @@ export async function handleApiRequest(request, env) {
     if (!["admin","warehouse"].includes(user.role)) return json({ error: "مسؤولو المخزون أو الأدمن فقط يمكنهم إضافة وتعديل الأصناف" }, 403);
     const body = await request.json().catch(() => ({}));
     const id = Number(body.id || 0);
-    const sku = clean(body.sku, 60).toUpperCase();
+    let sku = clean(body.sku, 60).toUpperCase();
+    if (!sku) sku = `SKU-${Date.now()}-${randomHex(2).toUpperCase()}`;
     const name = clean(body.name, 160);
     const category = clean(body.category || "ستائر", 60) || "ستائر";
     const color = clean(body.color, 60);
@@ -382,7 +383,7 @@ export async function handleApiRequest(request, env) {
     const sellPrice = Math.max(0, num(body.sell_price, 0));
     const notes = clean(body.notes, 400);
 
-    if (!sku || !name) return json({ error: "أدخل كود الصنف (SKU) واسم الصنف" }, 400);
+    if (!name) return json({ error: "أدخل اسم الصنف" }, 400);
 
     if (id > 0) {
       const existing = await db.prepare("SELECT * FROM items WHERE id=?").bind(id).first();
