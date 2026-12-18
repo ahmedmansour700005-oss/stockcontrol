@@ -665,6 +665,7 @@ export async function handleApiRequest(request, env) {
       if (password) {
         await db.prepare("UPDATE users SET name=?, role=?, active=?, password_hash=? WHERE id=?")
           .bind(name, role, active, await hashPassword(password), existing.id).run();
+        await db.prepare("INSERT INTO user_security(user_id,must_change_password) VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET must_change_password=1").bind(existing.id).run();
       } else {
         await db.prepare("UPDATE users SET name=?, role=?, active=? WHERE id=?")
           .bind(name, role, active, existing.id).run();
@@ -675,7 +676,9 @@ export async function handleApiRequest(request, env) {
     if (password.length < 6) return json({ error: "كلمة المرور للحساب الجديد يجب أن تكون 6 أحرف على الأقل" }, 400);
     const res = await db.prepare("INSERT INTO users(email, name, role, password_hash, active) VALUES(?,?,?,?,?)")
       .bind(email, name, role, await hashPassword(password), active).run();
-    return json({ ok: true, id: Number(res.meta?.last_row_id || 0) });
+    const newUserId = Number(res.meta?.last_row_id || 0);
+    if (newUserId) await db.prepare("INSERT INTO user_security(user_id,must_change_password) VALUES(?,1)").bind(newUserId).run();
+    return json({ ok: true, id: newUserId });
   }
 
   return json({ error: "المسار غير موجود" }, 404);
