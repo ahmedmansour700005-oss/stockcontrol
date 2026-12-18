@@ -365,7 +365,8 @@
       const q = $("searchInput").value.trim().toLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
-      const isAdmin = ["admin","warehouse"].includes(state.user?.role);
+      const isAdmin = state.user?.role === "admin";
+      const canManageStock = ["admin","warehouse"].includes(state.user?.role);
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
@@ -399,7 +400,7 @@
             <button type="button" class="secondary" data-move="${x.id}" data-type="transfer_to_branch">تحويل للفرع</button>
             <button type="button" class="warn" data-move="${x.id}" data-type="sale_branch">سحب فرع</button>
             <button type="button" class="success" data-move="${x.id}" data-type="in_warehouse">توريد مخزن</button>
-            ${isAdmin ? `<button type="button" class="secondary" data-edit="${x.id}">تعديل</button><button type="button" class="danger" data-del="${x.id}">حذف</button>` : ""}
+            ${canManageStock ? `<button type="button" class="secondary" data-edit="${x.id}">تعديل</button>` : ""}${isAdmin ? `<button type="button" class="danger" data-del="${x.id}">حذف</button>` : ""}
           </td>
         </tr>`;
       }).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">لا توجد أصناف مطابقة للبحث حاليًا.</td></tr>`;
