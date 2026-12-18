@@ -109,6 +109,7 @@ export async function ensureSchema(db, env) {
       "CREATE TABLE IF NOT EXISTS movements (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, type TEXT NOT NULL, qty REAL NOT NULL, before_branch REAL NOT NULL, after_branch REAL NOT NULL, before_warehouse REAL NOT NULL, after_warehouse REAL NOT NULL, note TEXT NOT NULL DEFAULT '', actor_email TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
     await db.prepare("CREATE TABLE IF NOT EXISTS cartelas (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'ستائر', linked_sku TEXT NOT NULL DEFAULT '', stand_location TEXT NOT NULL DEFAULT '', colors_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS cartela_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, cartela_id INTEGER NOT NULL, employee_name TEXT NOT NULL, borrowed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, due_at TEXT NOT NULL DEFAULT '', returned_at TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'borrowed' CHECK(status IN ('borrowed','returned')), notes TEXT NOT NULL DEFAULT '')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS returns (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, qty REAL NOT NULL, reason TEXT NOT NULL, condition TEXT NOT NULL CHECK(condition IN ('good','inspect','damaged')), status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved_restock','approved_damaged','rejected')), invoice_ref TEXT NOT NULL DEFAULT '', created_by_id INTEGER NOT NULL, created_by_name TEXT NOT NULL, reviewed_by_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT NOT NULL DEFAULT '')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER, actor_name TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     schemaReady = true;
@@ -424,6 +425,40 @@ export async function handleApiRequest(request, env) {
     } catch { return json({error:"كود الكارتلة مستخدم بالفعل"},409); }
     await audit(id ? "update" : "create", "cartela", id || code, title);
     return json({ok:true});
+  }
+
+  if (request.method === "GET" && path === "/api/showroom/loans") {
+    const rows = (await db.prepare("SELECT l.*, c.code AS cartela_code, c.title AS cartela_title FROM cartela_loans l JOIN cartelas c ON c.id=l.cartela_id ORDER BY l.id DESC LIMIT 200").all()).results || [];
+    return json({ loans: rows });
+  }
+
+  if (request.method === "POST" && path === "/api/showroom/loan") {
+    const b = await request.json().catch(() => ({}));
+    const cartelaId = Number(b.cartela_id || 0);
+    const employeeName = clean(b.employee_name, 100);
+    const dueAt = clean(b.due_at, 40);
+    if (!cartelaId || !employeeName) return json({ error: "اختر الكارتلة واكتب اسم الموظف المستلم" }, 400);
+    const cartela = await db.prepare("SELECT id, code, title, status FROM cartelas WHERE id=?").bind(cartelaId).first();
+    if (!cartela) return json({ error: "الكارتلة غير موجودة" }, 404);
+    if (cartela.status === "with_client") return json({ error: "الكارتلة مسجلة بالفعل خارج المعرض" }, 409);
+    const res = await db.prepare("INSERT INTO cartela_loans(cartela_id, employee_name, due_at, notes) VALUES(?,?,?,?)")
+      .bind(cartelaId, employeeName, dueAt, clean(b.notes, 300)).run();
+    await db.prepare("UPDATE cartelas SET status='with_client', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cartelaId).run();
+    const loanId = Number(res.meta?.last_row_id || 0);
+    await audit("checkout", "cartela", cartelaId, "استلام بواسطة " + employeeName + (dueAt ? " — موعد الإرجاع: " + dueAt : ""));
+    return json({ ok: true, id: loanId });
+  }
+
+  if (request.method === "POST" && path === "/api/showroom/return") {
+    const b = await request.json().catch(() => ({}));
+    const loanId = Number(b.loan_id || 0);
+    const loan = await db.prepare("SELECT * FROM cartela_loans WHERE id=? AND status='borrowed'").bind(loanId).first();
+    if (!loan) return json({ error: "عملية الاستعارة غير موجودة أو تم إرجاعها بالفعل" }, 404);
+    await db.prepare("UPDATE cartela_loans SET status='returned', returned_at=CURRENT_TIMESTAMP, notes=CASE WHEN ?='' THEN notes ELSE ? END WHERE id=?")
+      .bind(clean(b.notes, 300), clean(b.notes, 300), loanId).run();
+    await db.prepare("UPDATE cartelas SET status='active', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(loan.cartela_id).run();
+    await audit("checkin", "cartela", loan.cartela_id, "إرجاع من " + loan.employee_name);
+    return json({ ok: true });
   }
 
   if (request.method === "GET" && path === "/api/returns") {
