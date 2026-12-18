@@ -130,7 +130,7 @@
 
       <div class="tabs">
         <button type="button" class="secondary active" data-tab="stock">📦 جدول الاستوك</button>
-        <button type="button" class="secondary" data-tab="movements">🔄 سجل الحركات</button>
+        <button type="button" class="secondary" data-tab="movements">🔄 سجل الحركات</button><button type="button" class="secondary" data-tab="warehouse">🏬 حركة المخزن</button><button type="button" class="secondary" data-tab="stands">🗂️ استاندات المعرض</button>
         <button type="button" class="secondary" data-tab="showroom">🎨 الكارتلات</button>
         <button type="button" class="secondary" data-tab="returns">↩️ المرتجعات</button>
         <button type="button" class="secondary hidden" id="auditTabBtn" data-tab="audit">🧾 سجل التدقيق</button>
@@ -245,6 +245,22 @@
         </table></div>
       </section>
 
+            <section id="tabWarehouse" class="card hidden">
+        <h3>دخول وصرف وقص المخزون</h3><div class="form-grid">
+        <div><label>الصنف</label><select id="whItem"></select></div>
+        <div><label>النوع</label><select id="whType"><option value="commercial_cartela">كارتلات تجاري</option><option value="consumer_cartela">كارتلات استهلاكي</option><option value="fabric_roll">توب قماش</option><option value="cut_return">تقطيع راجع</option></select></div>
+        <div><label>رقم الإذن</label><input id="whPermit"></div><div><label>السيلز</label><select id="whSales"></select></div>
+        <div><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div><label>طول التوب بالسنتيمتر (مثال 5035)</label><input id="whLength" type="number" min="1"></div>
+        <div><button id="whInbound" type="button" class="success">تسجيل دخول</button></div></div>
+        <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div>
+      </section>
+      <section id="tabStands" class="card hidden"><h3>Showroom — 10 استاندات</h3>
+        <div class="form-grid"><div><label>اسم الكارتلة</label><input id="standName"></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
+        <div><label>لون الهيد</label><select id="standHead"><option value="cream">كريمي</option><option value="brown">بني</option><option value="black">أسود</option></select></div>
+        <div><label>الستاند</label><select id="standNo"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></div>
+        <div><label>الكمية</label><input id="standQty" type="number" min="1" value="1"></div><div><button id="standSave" type="button" class="success">إضافة</button></div></div>
+        <input id="standSearch" placeholder="ابحث عن الكارتلة واعرف رقم الستاند"><div class="table-wrap"><table><thead><tr><th>الكارتلة</th><th>النوع</th><th>الهيد</th><th>الستاند</th><th>الكمية</th><th>إجراء</th></tr></thead><tbody id="standsBody"></tbody></table></div>
+      </section>
       <section id="tabAudit" class="card hidden">
         <h3 style="margin-top:0">سجل التدقيق — آخر 250 إجراء</h3>
         <div class="table-wrap"><table>
@@ -256,13 +272,13 @@
       <section id="tabUsers" class="card hidden">
         <h3 style="margin-top:0">إدارة حسابات الفرع والمخزن</h3>
         <form id="userForm" class="form-grid" style="margin-bottom:14px">
-          <div><label>الإيميل</label><input id="uEmail" type="email" required></div>
+          <div><label>اسم المستخدم</label><input id="uEmail" required placeholder="مثال abdelrahman"></div>
           <div><label>الاسم</label><input id="uName" required></div>
           <div>
             <label>الصلاحية</label>
             <select id="uRole">
+              <option value="warehouse" selected>مسؤول مخزون</option>
               <option value="branch">موظف فرع</option>
-              <option value="warehouse">أمين مخزن</option>
               <option value="admin">أدمن</option>
             </select>
           </div>
@@ -284,7 +300,7 @@
 
   <script>
     const $ = id => document.getElementById(id);
-    const state = { user: null, summary: {}, items: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], tab: "stock" };
+    const state = { user: null, summary: {}, items: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], stands: [], salespeople: [], tab: "stock" };
     const ROLE_LABEL = { admin: "أدمن", branch: "موظف فرع", warehouse: "أمين مخزن" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
@@ -349,7 +365,7 @@
       const q = $("searchInput").value.trim().toLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
-      const isAdmin = state.user?.role === "admin";
+      const isAdmin = ["admin","warehouse"].includes(state.user?.role);
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
@@ -422,16 +438,27 @@
 
     function renderReturns() {
       if (!$("returnsBody")) return;
-      const labels = {pending:"قيد المراجعة",approved_restock:"مقبول وإضافة للمخزون",approved_damaged:"مقبول كتالف",rejected:"مرفوض"};
+      const labels = {pending:"قيد المراجعة",approved_restock:"مقبول — في انتظار التحويل للمخزن",approved_damaged:"مقبول كتالف",rejected:"مرفوض"};
       const conditions = {good:"سليمة",inspect:"تحتاج فحص",damaged:"تالفة"};
       $("returnsBody").innerHTML = state.returns.map(x => `<tr>
         <td>${fmtDate(x.created_at)}</td><td>${esc(x.item_name)} (${esc(x.sku)})</td>
         <td>${x.qty} ${esc(x.unit)}</td><td>${esc(x.reason)}</td><td>${conditions[x.condition] || esc(x.condition)}</td>
         <td>${labels[x.status] || esc(x.status)}</td><td>${esc(x.created_by_name)}</td>
-        <td>${state.user?.role === "admin" && x.status === "pending" ? '<button class="success" data-return-review="' + x.id + '" data-decision="approved_restock">إضافة للمخزون</button> <button class="warn" data-return-review="' + x.id + '" data-decision="approved_damaged">تالف</button> <button class="danger" data-return-review="' + x.id + '" data-decision="rejected">رفض</button>' : "—"}</td>
+        <td>${state.user?.role === "admin" && x.status === "pending" ? '<button class="success" data-return-review="' + x.id + '" data-decision="approved_restock">موافقة</button> <button class="warn" data-return-review="' + x.id + '" data-decision="approved_damaged">اعتماد كتالف</button> <button class="danger" data-return-review="' + x.id + '" data-decision="rejected">رفض</button>' : (["admin","warehouse"].includes(state.user?.role) && x.status === "approved_restock" && !x.transferred_at ? '<button class="success" data-return-transfer="' + x.id + '">تحويل للمخزن</button>' : (x.transferred_at ? "تم التحويل بواسطة "+esc(x.transferred_by_name) : "—"))}</td>
       </tr>`).join("") || '<tr><td colspan="8" class="muted">لا توجد مرتجعات مسجلة</td></tr>';
     }
 
+    function renderWarehouse(){
+      if(!$("warehouseLotsBody"))return;
+      $("whItem").innerHTML=state.items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.color||"")+'</option>').join("");
+      $("whSales").innerHTML=state.salespeople.map(x=>'<option>'+esc(x)+'</option>').join("");
+      const labels={commercial_cartela:"كارتلات تجاري",consumer_cartela:"كارتلات استهلاكي",fabric_roll:"توب قماش",cut_return:"تقطيع راجع"};
+      $("warehouseLotsBody").innerHTML=state.lots.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+labels[x.stock_type]+'</td><td>'+esc(x.permission_no)+'</td><td>'+esc(x.salesperson)+'</td><td>'+(x.stock_type==="fabric_roll"?(Math.floor(x.length_cm/100)+" م "+x.length_cm%100+" سم"):x.quantity)+'</td><td><button data-lot="'+x.id+'">'+(x.stock_type==="fabric_roll"?"قص توب":"صرف")+'</button></td></tr>').join("")||'<tr><td colspan="6">لا توجد أرصدة مسجلة</td></tr>';
+    }
+    function renderStands(){
+      if(!$("standsBody"))return;const q=($("standSearch").value||"").toLowerCase();const rows=state.stands.filter(x=>!q||x.item_name.toLowerCase().includes(q));
+      $("standsBody").innerHTML=rows.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+(x.cartela_type==="leather"?"جلد":"كرتون")+'</td><td>'+({cream:"كريمي",brown:"بني",black:"أسود"}[x.head_color])+'</td><td>'+x.stand_no+'</td><td>'+x.quantity+'</td><td><button data-stand="'+x.id+'">إزالة</button></td></tr>').join("")||'<tr><td colspan="6">لا توجد كارتلات</td></tr>';
+    }
     function renderAudit() {
       if (!$("auditBody")) return;
       $("auditBody").innerHTML = state.audit.map(x => `<tr><td>${fmtDate(x.created_at)}</td><td>${esc(x.actor_name)}</td><td>${esc(x.action)}</td><td>${esc(x.target_type)}</td><td>${esc(x.target_id)}</td><td>${esc(x.details)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">لا توجد سجلات تدقيق</td></tr>';
@@ -453,15 +480,16 @@
       $("appView").classList.toggle("hidden", !loggedIn);
       if (!loggedIn) return;
       const isAdmin = state.user.role === "admin";
+      const canManageStock = ["admin","warehouse"].includes(state.user.role);
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
-      $("addItemBtn").classList.toggle("hidden", !isAdmin);
-      $("importCsvLabel").classList.toggle("hidden", !isAdmin);
+      $("addItemBtn").classList.toggle("hidden", !canManageStock);
+      $("importCsvLabel").classList.toggle("hidden", !canManageStock);
       $("usersTabBtn").classList.toggle("hidden", !isAdmin);
       renderKpis();
       renderItems();
       renderMovements();
       renderUsers();
-      $("addCartelaBtn").classList.toggle("hidden", !isAdmin);
+      $("addCartelaBtn").classList.toggle("hidden", !canManageStock);
       $("auditTabBtn").classList.toggle("hidden", !isAdmin);
       renderShowroom();
       renderReturns();
@@ -475,15 +503,16 @@
       state.items = data.items;
       state.movements = data.movements;
       state.users = data.users || [];
-      const [showroom, loans, returns, audit] = await Promise.all([
+      const [showroom, loans, returns, audit, warehouse, stands, sales] = await Promise.all([
         api("/api/showroom"), api("/api/showroom/loans"), api("/api/returns"),
-        state.user?.role === "admin" ? api("/api/audit") : Promise.resolve({logs:[]})
+        state.user?.role === "admin" ? api("/api/audit") : Promise.resolve({logs:[]}),
+        api("/api/warehouse/lots"), api("/api/showroom/stands"), api("/api/salespeople")
       ]);
       state.cartelas = showroom.cartelas || [];
       state.loans = loans.loans || [];
       state.returns = returns.returns || [];
-      state.audit = audit.logs || [];
-      renderAll();
+      state.audit = audit.logs || []; state.lots=warehouse.lots||[]; state.stands=stands.items||[]; state.salespeople=sales.salespeople||[];
+      renderAll(); renderWarehouse(); renderStands();
     }
 
     function showItemModal(item = null) {
@@ -582,6 +611,22 @@
     $("logoutBtn").onclick = async () => { await api("/api/logout", {}); state.user = null; renderAll(); };
     $("refreshBtn").onclick = () => loadDashboard().catch(e => notify(e.message));
     $("addItemBtn").onclick = () => showItemModal();
+    $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,quantity:Number($("whQty").value||0),length_cm:Number($("whLength").value||0)});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
+    $("standSave").onclick=async()=>{try{await api("/api/showroom/stands/save",{item_name:$("standName").value,cartela_type:$("standType").value,head_color:$("standHead").value,stand_no:Number($("standNo").value),quantity:Number($("standQty").value)});notify("تمت إضافة الكارتلة");await loadDashboard();}catch(e){notify(e.message);}};
+    $("standSearch").oninput=renderStands;
+    $("warehouseLotsBody").onclick=async e=>{const b=e.target.closest("[data-lot]");if(!b)return;const lot=state.lots.find(x=>x.id===Number(b.dataset.lot));if(!lot)return;const roll=lot.stock_type==="fabric_roll",n=Number(prompt(roll?"طول القص بالسنتيمتر":"الكمية المراد صرفها")),permit=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز المستلم");if(!(n>0)||!permit||!salesperson)return;try{await api(roll?"/api/warehouse/cut":"/api/warehouse/outbound",roll?{lot_id:lot.id,length_cm:n,permission_no:permit,salesperson}:{lot_id:lot.id,quantity:n,permission_no:permit,salesperson});notify("تم تسجيل الحركة");await loadDashboard();}catch(err){notify(err.message);}};
+    $("standsBody").onclick=async e=>{const b=e.target.closest("[data-stand]");if(!b)return;const quantity=Number(prompt("الكمية المراد إزالتها")),reason=prompt("سبب الإزالة أو اسم السيلز المستلم");if(!(quantity>0)||!reason)return;try{await api("/api/showroom/stands/remove",{id:Number(b.dataset.stand),quantity,reason});notify("تم تسجيل الإزالة");await loadDashboard();}catch(err){notify(err.message);}};
+    $("addReturnBtn").onclick = async () => {
+      const itemId=Number(prompt("رقم الصنف من جدول الاستوك")); const qty=Number(prompt("عدد الأمتار أو الكمية"));
+      const color=prompt("اللون")||""; const salesperson=prompt("اسم السيلز: عبدالرحمن، عبدالله، طارق، إبراهيم، محمد، أحمد")||"";
+      const reason=prompt("سبب المرتجع")||""; if(!itemId||!(qty>0)||!reason||!salesperson)return;
+      try{await api("/api/returns/create",{item_id:itemId,qty,reason,condition:"good",color,salesperson,length_cm:Math.round(qty*100)});notify("تم تسجيل المرتجع في انتظار موافقة الإدارة");await loadDashboard();}catch(e){notify(e.message);}
+    };
+    $("returnsBody").onclick=async e=>{
+      const review=e.target.closest("[data-return-review]"); if(review){try{await api("/api/returns/review",{id:Number(review.dataset.returnReview),decision:review.dataset.decision,note:""});notify("تم تسجيل قرار الإدارة");await loadDashboard();}catch(err){notify(err.message);}return;}
+      const transfer=e.target.closest("[data-return-transfer]");if(transfer){try{await api("/api/returns/transfer",{id:Number(transfer.dataset.returnTransfer)});notify("تم تحويل المرتجع للمخزن");await loadDashboard();}catch(err){notify(err.message);}}
+    };
+
     $("searchInput").oninput = renderItems;
     $("catFilter").onchange = renderItems;
     $("alertFilter").onchange = renderItems;
@@ -591,7 +636,7 @@
       state.tab = btn.dataset.tab;
       document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b === btn));
       $("tabStock").classList.toggle("hidden", state.tab !== "stock");
-      $("tabMovements").classList.toggle("hidden", state.tab !== "movements");
+      $("tabMovements").classList.toggle("hidden", state.tab !== "movements"); $("tabWarehouse").classList.toggle("hidden",state.tab!=="warehouse"); $("tabStands").classList.toggle("hidden",state.tab!=="stands");
       $("tabUsers").classList.toggle("hidden", state.tab !== "users");
       $("tabShowroom").classList.toggle("hidden", state.tab !== "showroom");
       $("tabReturns").classList.toggle("hidden", state.tab !== "returns");
@@ -657,7 +702,7 @@
       e.preventDefault();
       try {
         await api("/api/users/save", {
-          email: $("uEmail").value,
+          username: $("uEmail").value,
           name: $("uName").value,
           role: $("uRole").value,
           password: $("uPass").value
