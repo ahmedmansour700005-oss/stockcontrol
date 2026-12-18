@@ -131,7 +131,7 @@ export async function ensureSchema(db, env) {
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_events (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, event_type TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, permission_no TEXT NOT NULL DEFAULT '', salesperson TEXT NOT NULL DEFAULT '', actor_id INTEGER NOT NULL, actor_name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, item_name TEXT NOT NULL, cartela_type TEXT NOT NULL, head_color TEXT NOT NULL, stand_no INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 1, updated_by_id INTEGER NOT NULL, updated_by_name TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_types (stand_no INTEGER PRIMARY KEY, stand_type TEXT NOT NULL DEFAULT 'تنجيد', updated_by_name TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
-    for (const [n,t] of [[1,"ستاير خفيف"],[2,"ستاير تقيل"],[3,"حرير"],[4,"حرير"],[5,"تنجيد"],[6,"تنجيد"],[7,"تنجيد"],[8,"تنجيد"],[9,"تنجيد"],[10,"تنجيد"],[11,"كوشن"]]) await db.prepare("INSERT OR IGNORE INTO showroom_stand_types(stand_no,stand_type) VALUES(?,?)").bind(n,t).run();
+    for (const [n,t] of [[1,"ستاير خفيف"],[2,"ستاير تقيل"],[3,"حرير"],[4,"حرير"],[5,"تنجيد"],[6,"تنجيد"],[7,"تنجيد"],[8,"تنجيد"],[9,"تنجيد"],[10,"تنجيد"],[11,"كوشن"],[12,"استاند مجمع"]]) await db.prepare("INSERT OR IGNORE INTO showroom_stand_types(stand_no,stand_type) VALUES(?,?)").bind(n,t).run();
     for (const n of ['عبدالرحمن','عبدالله','طارق','إبراهيم','محمد','أحمد']) await db.prepare("INSERT OR IGNORE INTO salespeople(name) VALUES(?)").bind(n).run();
     for (const q of ["ALTER TABLE returns ADD COLUMN color TEXT NOT NULL DEFAULT ''","ALTER TABLE returns ADD COLUMN length_cm INTEGER NOT NULL DEFAULT 0","ALTER TABLE returns ADD COLUMN salesperson TEXT NOT NULL DEFAULT ''","ALTER TABLE returns ADD COLUMN transferred_at TEXT NOT NULL DEFAULT ''","ALTER TABLE returns ADD COLUMN transferred_by_name TEXT NOT NULL DEFAULT ''"]) { try { await db.prepare(q).run(); } catch {} }
     await db.prepare("CREATE TABLE IF NOT EXISTS salespeople (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1)").run();
@@ -740,9 +740,9 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/showroom/stands/types") {
     if(user.role!=="admin")return json({error:"تعديل تقسيم الأستاندات متاح للأدمن فقط"},403);
     const b=await request.json().catch(()=>({})),types=Array.isArray(b.types)?b.types:[];
-    if(types.length!==11||types.some(x=>!Number.isInteger(Number(x.stand_no))||Number(x.stand_no)<1||Number(x.stand_no)>11||!["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن"].includes(String(x.stand_type))))return json({error:"راجع نوع كل استاند من 1 إلى 11"},400);
+    if(types.length!==12||types.some(x=>!Number.isInteger(Number(x.stand_no))||Number(x.stand_no)<1||Number(x.stand_no)>12||!["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن","استاند مجمع"].includes(String(x.stand_type))))return json({error:"راجع نوع كل استاند من 1 إلى 12"},400);
     for(const x of types)await db.prepare("INSERT INTO showroom_stand_types(stand_no,stand_type,updated_by_name,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(stand_no) DO UPDATE SET stand_type=excluded.stand_type,updated_by_name=excluded.updated_by_name,updated_at=CURRENT_TIMESTAMP").bind(Number(x.stand_no),String(x.stand_type),user.name).run();
-    await audit("update","showroom_stand_types",0,"تعديل أنواع الأستاندات الـ11");
+    await audit("update","showroom_stand_types",0,"تعديل أنواع الأستاندات الـ12");
     return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
