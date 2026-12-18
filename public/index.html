@@ -705,9 +705,11 @@
       }
       const del = e.target.closest("[data-del]");
       if (del) {
-        if (!confirm("تأكيد حذف الصنف وسجل حركاته نهائيًا؟")) return;
+        const reason = prompt("اكتب سبب حذف الصنف");
+        if (!reason) return;
+        if (!confirm("تأكيد حذف الصنف؟ لن يُحذف إذا كان له رصيد أو دفعات أو مرتجعات مرتبطة.")) return;
         try {
-          await api("/api/items/delete", { id: Number(del.dataset.del) });
+          await api("/api/items/delete", { id: Number(del.dataset.del), reason });
           notify("تم حذف الصنف");
           await loadDashboard();
         } catch (err) { notify(err.message); }
