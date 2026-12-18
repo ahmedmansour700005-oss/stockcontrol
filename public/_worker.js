@@ -138,7 +138,17 @@ export async function ensureSchema(db, env) {
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, item_name TEXT NOT NULL, cartela_type TEXT NOT NULL, head_color TEXT NOT NULL, stand_no INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 1, updated_by_id INTEGER NOT NULL, updated_by_name TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     for (const n of ['عبدالرحمن','عبدالله','طارق','إبراهيم','محمد','أحمد']) await db.prepare("INSERT OR IGNORE INTO salespeople(name) VALUES(?)").bind(n).run();
     for (const q of ["ALTER TABLE returns ADD COLUMN color TEXT NOT NULL DEFAULT ''","ALTER TABLE returns ADD COLUMN length_cm INTEGER NOT NULL DEFAULT 0","ALTER TABLE returns ADD COLUMN salesperson TEXT NOT NULL DEFAULT ''","ALTER TABLE returns ADD COLUMN transferred_at TEXT NOT NULL DEFAULT ''","ALTER TABLE returns ADD COLUMN transferred_by_name TEXT NOT NULL DEFAULT ''"]) { try { await db.prepare(q).run(); } catch {} }
-        schemaReady = true;
+    
+    for (const q of [
+      "ALTER TABLE movements ADD COLUMN permission_no TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE movements ADD COLUMN salesperson TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE movements ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE returns ADD COLUMN permission_no TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE returns ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE warehouse_lots ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE warehouse_events ADD COLUMN movement_date TEXT NOT NULL DEFAULT ''"
+    ]) { try { await db.prepare(q).run(); } catch {} }
+    schemaReady = true;
   }
 
   const existingAdmin = await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").first();
@@ -446,7 +456,9 @@ export async function handleApiRequest(request, env) {
     const itemId = Number(body.item_id || 0);
     const type = clean(body.type, 40);
     const note = clean(body.note, 300);
+    const permit=clean(body.permission_no,80), salesperson=clean(body.salesperson,100), movementDate=clean(body.movement_date,10);
     if (!movementAllowed(user.role, type)) return json({ error: "ليست لديك صلاحية تنفيذ هذه الحركة" }, 403);
+    if(!permit || !VALID_SALESPEOPLE.has(salesperson) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate)) return json({error:"رقم الإذن والسيلز والتاريخ حقول إلزامية"},400);
     const item = await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
     if (!item) return json({ error: "الصنف غير موجود" }, 404);
 
@@ -458,8 +470,8 @@ export async function handleApiRequest(request, env) {
     ).bind(calc.afterBranch, calc.afterWarehouse, itemId).run();
 
     await db.prepare(
-      "INSERT INTO movements(item_id, type, qty, before_branch, after_branch, before_warehouse, after_warehouse, note, actor_email, actor_name) VALUES(?,?,?,?,?,?,?,?,?,?)"
-    ).bind(itemId, type, calc.qty, calc.beforeBranch, calc.afterBranch, calc.beforeWarehouse, calc.afterWarehouse, note, user.email, user.name).run();
+      "INSERT INTO movements(item_id, type, qty, before_branch, after_branch, before_warehouse, after_warehouse, note, actor_email, actor_name, permission_no, salesperson, movement_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(itemId, type, calc.qty, calc.beforeBranch, calc.afterBranch, calc.beforeWarehouse, calc.afterWarehouse, note, user.email, user.name, permit, salesperson, movementDate).run();
 
     return json({
       ok: true,
@@ -537,11 +549,22 @@ export async function handleApiRequest(request, env) {
 
   if (request.method === "POST" && path === "/api/returns/create") {
     const b = await request.json().catch(() => ({}));
-    const itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
-    const condition = clean(b.condition,20);
-    const item = await db.prepare("SELECT id,color FROM items WHERE id=?").bind(itemId).first();
-    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !VALID_SALESPEOPLE.has(clean(b.salesperson,100)) || clean(b.color,60) !== clean(item?.color,60) || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع واختر السيلز"},400);
-    const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name,color,length_cm,salesperson) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name,clean(b.color,60),Math.floor(num(b.length_cm,0)),clean(b.salesperson,100)).run();
+    let itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
+    const condition = clean(b.condition,20), salesperson=clean(b.salesperson,100), permit=clean(b.permission_no,80), movementDate=clean(b.movement_date,10);
+    let item = itemId ? await db.prepare("SELECT id,color FROM items WHERE id=?").bind(itemId).first() : null;
+    if (!item && clean(b.item_name,160)) {
+      const itemName=clean(b.item_name,160), color=clean(b.color,60);
+      item=await db.prepare("SELECT id,color FROM items WHERE name=? AND color=? LIMIT 1").bind(itemName,color).first();
+      if(!item){
+        const catRow=await db.prepare("SELECT category FROM fabric_catalog WHERE name=? ORDER BY CASE category WHEN 'تنجيد' THEN 1 WHEN 'ستاير' THEN 2 ELSE 3 END LIMIT 1").bind(itemName).first();
+        const cat=catRow?.category==="تنجيد"?"قماش تنجيد":catRow?.category==="كارتلات"?"كارتلات":"ستائر";
+        const sku="RET-"+Date.now().toString(36).toUpperCase();
+        const created=await db.prepare("INSERT INTO items(sku,name,category,color,unit,branch_qty,warehouse_qty) VALUES(?,?,?,?,?,0,0)").bind(sku,itemName,cat,color,cat==="كارتلات"?"قطعة":"متر").run();
+        item={id:Number(created.meta?.last_row_id||0),color}; itemId=item.id;
+      } else itemId=item.id;
+    }
+    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !VALID_SALESPEOPLE.has(salesperson) || !permit || !/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate) || clean(b.color,60) !== clean(item?.color,60) || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع اسم الصنف والكمية والسبب ورقم الإذن والتاريخ واختر السيلز"},400);
+    const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name,color,length_cm,salesperson,permission_no,movement_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,permit,user.id,user.name,clean(b.color,60),Math.floor(num(b.length_cm,0)),salesperson,permit,movementDate).run();
     const id = Number(res.meta?.last_row_id || 0);
     await audit("create","return",id,reason);
     return json({ok:true,id});
@@ -575,29 +598,29 @@ export async function handleApiRequest(request, env) {
     const b=await request.json().catch(()=>({})), itemId=Number(b.item_id||0), type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
     if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first(); if(!item)return json({error:"الصنف غير موجود"},404);
-    const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name).run(), lot=Number(r.meta?.last_row_id||0);
-    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,?,?,?,?,?,?)").bind(lot,itemId,qty||0,cm,permit,sales,user.id,user.name,"إذن دخول").run();
+    const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name,movement_date) VALUES(?,?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name,movementDate).run(), lot=Number(r.meta?.last_row_id||0);
+    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'inbound',?,?,?,?,?,?,?,?,?)").bind(lot,itemId,qty||0,cm,permit,sales,user.id,user.name,"إذن دخول",movementDate).run();
     if(type!=="fabric_roll"){const before=num(item.warehouse_qty),after=before+qty;await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,itemId).run();await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?)").bind(itemId,qty,item.branch_qty,item.branch_qty,before,after,"إذن "+permit+" — "+sales,user.email,user.name).run();}
     return json({ok:true,id:lot});
   }
   if (request.method === "POST" && path === "/api/warehouse/outbound") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})), id=Number(b.lot_id||0), qty=num(b.quantity,NaN), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100);
+    const b=await request.json().catch(()=>({})), id=Number(b.lot_id||0), qty=num(b.quantity,NaN), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();
-    if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!VALID_SALESPEOPLE.has(sales))return json({error:"الكمية أو بيانات الصرف غير صحيحة"},400);
+    if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"الكمية أو رقم الإذن أو السيلز أو التاريخ غير صحيح"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item||num(item.warehouse_qty)<qty)return json({error:"رصيد المخزن غير كافٍ"},400);
     await db.prepare("UPDATE warehouse_lots SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,id).run();
     await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,item.id).run();
-    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'outbound',?,?,?,?,?,?)").bind(id,item.id,qty,permit,sales,user.id,user.name,clean(b.note,300)).run();
+    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'outbound',?,?,?,?,?,?,?,?)").bind(id,item.id,qty,permit,sales,user.id,user.name,clean(b.note,300),movementDate).run();
     await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'sale_warehouse',?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,qty,item.branch_qty,item.branch_qty,item.warehouse_qty,item.warehouse_qty-qty,"إذن صرف "+permit+" — "+sales,user.email,user.name).run();return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/warehouse/cut") {
     if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100);
+    const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type='fabric_roll'").bind(id).first();
-    if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!VALID_SALESPEOPLE.has(sales))return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
+    if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
     await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cm,id).run();
-    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'cut',?,?,?,?,?,?)").bind(id,lot.item_id,cm,permit,sales,user.id,user.name,clean(b.note,300)).run();
+    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,length_cm,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'cut',?,?,?,?,?,?,?,?)").bind(id,lot.item_id,cm,permit,sales,user.id,user.name,clean(b.note,300),movementDate).run();
     const rem=Number(lot.length_cm)-cm;return json({ok:true,remaining_cm:rem,remaining_m:Math.floor(rem/100),remaining_remainder_cm:rem%100});
   }
   if (request.method === "POST" && path === "/api/returns/transfer") {
@@ -639,8 +662,8 @@ export async function handleApiRequest(request, env) {
   }
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
     if(!["admin","warehouse"].includes(user.role)) return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})), itemId=Number(b.item_id||0), type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
-    if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!sales||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
+    const b=await request.json().catch(()=>({})), itemId=Number(b.item_id||0), type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
+    if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first(); if(!item)return json({error:"الصنف غير موجود"},404);
     const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name).run(), lot=Number(r.meta?.last_row_id||0);
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,?,?,?,?,?,?)").bind(lot,itemId,qty||0,cm,permit,sales,user.id,user.name,"إذن دخول").run();
