@@ -622,9 +622,13 @@ export async function handleApiRequest(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/")) {
-      return handleApiRequest(request, env);
+    try {
+      if (url.pathname.startsWith("/api/")) return await handleApiRequest(request, env);
+      if (!env?.ASSETS?.fetch) return json({error:"ملفات الواجهة غير متاحة: ASSETS binding غير مربوط"},503);
+      return await env.ASSETS.fetch(request);
+    } catch (error) {
+      console.error("StockControl request failed", url.pathname, error?.stack || error);
+      return json({error:"حدث خطأ غير متوقع", detail:clean(error?.message || error,300)},500);
     }
-    return env.ASSETS.fetch(request);
   }
 };
