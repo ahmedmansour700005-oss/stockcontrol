@@ -583,6 +583,17 @@
     $("logoutBtn").onclick = async () => { await api("/api/logout", {}); state.user = null; renderAll(); };
     $("refreshBtn").onclick = () => loadDashboard().catch(e => notify(e.message));
     $("addItemBtn").onclick = () => showItemModal();
+    $("addReturnBtn").onclick = async () => {
+      const itemId=Number(prompt("رقم الصنف من جدول الاستوك")); const qty=Number(prompt("عدد الأمتار أو الكمية"));
+      const color=prompt("اللون")||""; const salesperson=prompt("اسم السيلز: عبدالرحمن، عبدالله، طارق، إبراهيم، محمد، أحمد")||"";
+      const reason=prompt("سبب المرتجع")||""; if(!itemId||!(qty>0)||!reason||!salesperson)return;
+      try{await api("/api/returns/create",{item_id:itemId,qty,reason,condition:"good",color,salesperson,length_cm:Math.round(qty*100)});notify("تم تسجيل المرتجع في انتظار موافقة الإدارة");await loadDashboard();}catch(e){notify(e.message);}
+    };
+    $("returnsBody").onclick=async e=>{
+      const review=e.target.closest("[data-return-review]"); if(review){try{await api("/api/returns/review",{id:Number(review.dataset.returnReview),decision:review.dataset.decision,note:""});notify("تم تسجيل قرار الإدارة");await loadDashboard();}catch(err){notify(err.message);}return;}
+      const transfer=e.target.closest("[data-return-transfer]");if(transfer){try{await api("/api/returns/transfer",{id:Number(transfer.dataset.returnTransfer)});notify("تم تحويل المرتجع للمخزن");await loadDashboard();}catch(err){notify(err.message);}}
+    };
+
     $("searchInput").oninput = renderItems;
     $("catFilter").onchange = renderItems;
     $("alertFilter").onchange = renderItems;
