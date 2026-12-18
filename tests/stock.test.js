@@ -21,7 +21,8 @@ class FakeD1 {
         if (s.startsWith("INSERT OR IGNORE INTO users")) {
           const [email, name, passHash] = this.args;
           if (db.users.some(u => u.email === email)) return { meta: { changes: 0 } };
-          db.users.push({ id: db.seq.users++, email, name, role: "admin", password_hash: passHash, active: 1 });
+          const role = s.includes(",'warehouse',") ? "warehouse" : "admin";
+          db.users.push({ id: db.seq.users++, email, name, role, password_hash: passHash, active: 1, must_change_password: role === "warehouse" ? 1 : 0 });
           return { meta: { changes: 1 } };
         }
         if (s.startsWith("INSERT INTO sessions")) {
