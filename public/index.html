@@ -129,10 +129,9 @@
       <div class="grid" id="kpiGrid"></div>
 
       <div class="tabs">
-        <button type="button" class="secondary active" data-tab="stock">📦 جدول الاستوك</button>
-        <button type="button" class="secondary" data-tab="movements">🔄 سجل الحركات</button><button type="button" class="secondary" data-tab="warehouse">🏬 حركة المخزن</button><button type="button" class="secondary" data-tab="stands">🗂️ استاندات المعرض</button>
-        <button type="button" class="secondary" data-tab="showroom">🎨 الكارتلات</button>
+        <button type="button" class="secondary active" data-tab="warehouse">📦 المخزن</button>
         <button type="button" class="secondary" data-tab="returns">↩️ المرتجعات</button>
+        <button type="button" class="secondary" data-tab="stands">🗂️ Showroom — الأستاندات</button>
         <button type="button" class="secondary hidden" id="auditTabBtn" data-tab="audit">🧾 سجل التدقيق</button>
         <button type="button" class="secondary hidden" id="usersTabBtn" data-tab="users">👥 الحسابات</button>
       </div>
@@ -187,7 +186,7 @@
         </div>
       </section>
 
-      <section id="tabMovements" class="card hidden">
+      <section id="tabMovements" class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:12px">
           <h3 style="margin:0">سجل حركات الفرع والمخزن (آخر 120 حركة)</h3>
           <select id="moveFilter" style="max-width:210px">
@@ -245,7 +244,7 @@
         </table></div>
       </section>
 
-            <section id="tabWarehouse" class="card hidden">
+            <section id="tabWarehouse" class="card">
         <h3>دخول وصرف وقص المخزون</h3><div class="form-grid">
         <div><label>الصنف</label><select id="whItem"></select></div>
         <div><label>النوع</label><select id="whType"><option value="commercial_cartela">كارتلات تجاري</option><option value="consumer_cartela">كارتلات استهلاكي</option><option value="fabric_roll">توب قماش</option><option value="cut_return">تقطيع راجع</option></select></div>
@@ -637,10 +636,10 @@
     document.querySelectorAll("[data-tab]").forEach(btn => btn.onclick = () => {
       state.tab = btn.dataset.tab;
       document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b === btn));
-      $("tabStock").classList.toggle("hidden", state.tab !== "stock");
-      $("tabMovements").classList.toggle("hidden", state.tab !== "movements"); $("tabWarehouse").classList.toggle("hidden",state.tab!=="warehouse"); $("tabStands").classList.toggle("hidden",state.tab!=="stands");
+      $("tabStock").classList.toggle("hidden", state.tab !== "warehouse");
+      $("tabMovements").classList.toggle("hidden", state.tab !== "warehouse"); $("tabWarehouse").classList.toggle("hidden",state.tab!=="warehouse"); $("tabStands").classList.toggle("hidden",state.tab!=="stands");
       $("tabUsers").classList.toggle("hidden", state.tab !== "users");
-      $("tabShowroom").classList.toggle("hidden", state.tab !== "showroom");
+      $("tabShowroom").classList.add("hidden");
       $("tabReturns").classList.toggle("hidden", state.tab !== "returns");
       $("tabAudit").classList.toggle("hidden", state.tab !== "audit");
     });
