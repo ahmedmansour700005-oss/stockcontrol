@@ -131,6 +131,9 @@
       <div class="tabs">
         <button type="button" class="secondary active" data-tab="stock">📦 جدول الاستوك</button>
         <button type="button" class="secondary" data-tab="movements">🔄 سجل الحركات</button>
+        <button type="button" class="secondary" data-tab="showroom">🎨 الكارتلات</button>
+        <button type="button" class="secondary" data-tab="returns">↩️ المرتجعات</button>
+        <button type="button" class="secondary hidden" id="auditTabBtn" data-tab="audit">🧾 سجل التدقيق</button>
         <button type="button" class="secondary hidden" id="usersTabBtn" data-tab="users">👥 الحسابات</button>
       </div>
 
@@ -215,6 +218,41 @@
         </div>
       </section>
 
+      <section id="tabShowroom" class="card hidden">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <h3 style="margin:0">إدارة كارتلات المعرض والاستعارة</h3>
+          <button type="button" class="success hidden" id="addCartelaBtn">+ إضافة كارتلة</button>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>الكود</th><th>الكارتلة</th><th>التصنيف</th><th>الصنف المرتبط</th><th>مكان العرض</th><th>الألوان</th><th>الحالة</th><th>إجراء</th></tr></thead>
+          <tbody id="cartelasBody"></tbody>
+        </table></div>
+        <h3>سجل الاستعارة والإرجاع</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>الكارتلة</th><th>الموظف</th><th>تاريخ الاستلام</th><th>موعد الإرجاع</th><th>الحالة</th><th>إجراء</th></tr></thead>
+          <tbody id="loansBody"></tbody>
+        </table></div>
+      </section>
+
+      <section id="tabReturns" class="card hidden">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <h3 style="margin:0">طلبات المرتجعات ومراجعتها</h3>
+          <button type="button" class="success" id="addReturnBtn">+ تسجيل مرتجع</button>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>السبب</th><th>حالة البضاعة</th><th>الحالة</th><th>المسؤول</th><th>إجراء</th></tr></thead>
+          <tbody id="returnsBody"></tbody>
+        </table></div>
+      </section>
+
+      <section id="tabAudit" class="card hidden">
+        <h3 style="margin-top:0">سجل التدقيق — آخر 250 إجراء</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>التاريخ</th><th>المستخدم</th><th>الإجراء</th><th>النوع</th><th>الرقم</th><th>التفاصيل</th></tr></thead>
+          <tbody id="auditBody"></tbody>
+        </table></div>
+      </section>
+
       <section id="tabUsers" class="card hidden">
         <h3 style="margin-top:0">إدارة حسابات الفرع والمخزن</h3>
         <form id="userForm" class="form-grid" style="margin-bottom:14px">
@@ -246,7 +284,7 @@
 
   <script>
     const $ = id => document.getElementById(id);
-    const state = { user: null, summary: {}, items: [], movements: [], users: [], tab: "stock" };
+    const state = { user: null, summary: {}, items: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], tab: "stock" };
     const ROLE_LABEL = { admin: "أدمن", branch: "موظف فرع", warehouse: "أمين مخزن" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
@@ -366,6 +404,39 @@
       </tr>`).join("") : `<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
     }
 
+    function renderShowroom() {
+      if (!$("cartelasBody")) return;
+      $("cartelasBody").innerHTML = state.cartelas.map(x => `<tr>
+        <td>${esc(x.code)}</td><td>${esc(x.title)}</td><td>${esc(x.category)}</td>
+        <td>${esc(x.item_name || x.linked_sku || "—")}</td><td>${esc(x.stand_location || "—")}</td>
+        <td>${Number(x.colors_count || 0)}</td><td>${esc(x.status)}</td>
+        <td>${x.status === "with_client" ? '<span class="badge warn">خارج المعرض</span>' : '<button type="button" class="secondary" data-loan="' + x.id + '">تسجيل استعارة</button>'}</td>
+      </tr>`).join("") || '<tr><td colspan="8" class="muted">لا توجد كارتلات مسجلة بعد</td></tr>';
+      $("loansBody").innerHTML = state.loans.map(x => `<tr>
+        <td>${esc(x.cartela_code)} — ${esc(x.cartela_title)}</td><td>${esc(x.employee_name)}</td>
+        <td>${fmtDate(x.borrowed_at)}</td><td>${esc(x.due_at || "—")}</td>
+        <td>${x.status === "borrowed" ? '<span class="badge warn">مستعارة</span>' : '<span class="badge ok">تم الإرجاع</span>'}</td>
+        <td>${x.status === "borrowed" ? '<button type="button" class="success" data-loan-return="' + x.id + '">تسجيل الإرجاع</button>' : "—"}</td>
+      </tr>`).join("") || '<tr><td colspan="6" class="muted">لا توجد حركات استعارة</td></tr>';
+    }
+
+    function renderReturns() {
+      if (!$("returnsBody")) return;
+      const labels = {pending:"قيد المراجعة",approved_restock:"مقبول وإضافة للمخزون",approved_damaged:"مقبول كتالف",rejected:"مرفوض"};
+      const conditions = {good:"سليمة",inspect:"تحتاج فحص",damaged:"تالفة"};
+      $("returnsBody").innerHTML = state.returns.map(x => `<tr>
+        <td>${fmtDate(x.created_at)}</td><td>${esc(x.item_name)} (${esc(x.sku)})</td>
+        <td>${x.qty} ${esc(x.unit)}</td><td>${esc(x.reason)}</td><td>${conditions[x.condition] || esc(x.condition)}</td>
+        <td>${labels[x.status] || esc(x.status)}</td><td>${esc(x.created_by_name)}</td>
+        <td>${state.user?.role === "admin" && x.status === "pending" ? '<button class="success" data-return-review="' + x.id + '" data-decision="approved_restock">إضافة للمخزون</button> <button class="warn" data-return-review="' + x.id + '" data-decision="approved_damaged">تالف</button> <button class="danger" data-return-review="' + x.id + '" data-decision="rejected">رفض</button>' : "—"}</td>
+      </tr>`).join("") || '<tr><td colspan="8" class="muted">لا توجد مرتجعات مسجلة</td></tr>';
+    }
+
+    function renderAudit() {
+      if (!$("auditBody")) return;
+      $("auditBody").innerHTML = state.audit.map(x => `<tr><td>${fmtDate(x.created_at)}</td><td>${esc(x.actor_name)}</td><td>${esc(x.action)}</td><td>${esc(x.target_type)}</td><td>${esc(x.target_id)}</td><td>${esc(x.details)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">لا توجد سجلات تدقيق</td></tr>';
+    }
+
     function renderUsers() {
       if (state.user?.role !== "admin") return;
       $("usersBody").innerHTML = (state.users || []).map(u => `<tr>
@@ -390,6 +461,11 @@
       renderItems();
       renderMovements();
       renderUsers();
+      $("addCartelaBtn").classList.toggle("hidden", !isAdmin);
+      $("auditTabBtn").classList.toggle("hidden", !isAdmin);
+      renderShowroom();
+      renderReturns();
+      renderAudit();
     }
 
     async function loadDashboard() {
@@ -399,6 +475,14 @@
       state.items = data.items;
       state.movements = data.movements;
       state.users = data.users || [];
+      const [showroom, loans, returns, audit] = await Promise.all([
+        api("/api/showroom"), api("/api/showroom/loans"), api("/api/returns"),
+        state.user?.role === "admin" ? api("/api/audit") : Promise.resolve({logs:[]})
+      ]);
+      state.cartelas = showroom.cartelas || [];
+      state.loans = loans.loans || [];
+      state.returns = returns.returns || [];
+      state.audit = audit.logs || [];
       renderAll();
     }
 
@@ -509,6 +593,9 @@
       $("tabStock").classList.toggle("hidden", state.tab !== "stock");
       $("tabMovements").classList.toggle("hidden", state.tab !== "movements");
       $("tabUsers").classList.toggle("hidden", state.tab !== "users");
+      $("tabShowroom").classList.toggle("hidden", state.tab !== "showroom");
+      $("tabReturns").classList.toggle("hidden", state.tab !== "returns");
+      $("tabAudit").classList.toggle("hidden", state.tab !== "audit");
     });
 
     $("itemsBody").onclick = async e => {
