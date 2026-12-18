@@ -257,8 +257,8 @@
         <div><button id="whInbound" type="button" class="success">تسجيل دخول</button></div></div>
         <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th><th>إجراء</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
       </section>
-      <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 10 استاندات</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
-        <div class="form-grid"><div><label>ابحث عن اسم الكارتلة من الكتالوج أو اكتب اسمًا جديدًا</label><input id="standName" list="cartelaCatalogOptions" placeholder="ابحث عن كارتلة..."><datalist id="cartelaCatalogOptions"></datalist></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
+      <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 11 استاند</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
+        <div id="standConfigPanel" class="hidden" style="margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px"><h4 style="margin:0 0 10px">تخصيص أنواع الأستاندات — الأدمن فقط</h4><div id="standTypeSettings" class="form-grid"></div><button type="button" class="success" id="saveStandTypes" style="margin-top:10px">حفظ تقسيم الأستاندات</button></div><div class="form-grid"><div><label>ابحث عن اسم الكارتلة من الكتالوج أو اكتب اسمًا جديدًا</label><input id="standName" list="cartelaCatalogOptions" placeholder="ابحث عن كارتلة..."><datalist id="cartelaCatalogOptions"></datalist></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
         <div><label>لون الهيد</label><select id="standHead"><option value="cream">كريمي</option><option value="brown">بني</option><option value="black">أسود</option></select></div>
         <div><label>الستاند</label><select id="standNo"><option value="1">1 — ستاير خفيف</option><option value="2">2 — ستاير تقيل</option><option value="3">3 — حرير</option><option value="4">4 — حرير</option><option value="5">5 — تنجيد</option><option value="6">6 — تنجيد</option><option value="7">7 — تنجيد</option><option value="8">8 — تنجيد</option><option value="9">9 — تنجيد</option><option value="10">10 — تنجيد</option><option value="11">11 — كوشن تنجيد</option></select></div>
         <div><label>الكمية</label><input id="standQty" type="number" min="1" value="1"></div><div><button id="standSave" type="button" class="success">إضافة</button></div></div>
@@ -305,7 +305,7 @@
   <script>
     const $ = id => document.getElementById(id);
     const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
-    const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], warehouseEvents: [], stands: [], salespeople: [], tab: "stock" };
+    const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], warehouseEvents: [], stands: [], standTypes: [], salespeople: [], tab: "stock" };
     const ROLE_LABEL = { admin: "أدمن", branch: "موظف فرع", warehouse: "أمين مخزن" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
@@ -466,9 +466,15 @@
       const eventLabels={inbound:"دخول",outbound:"صرف",cut:"قص توب",return_transfer:"تحويل مرتجع"};
       $("warehouseEventsBody").innerHTML=(state.warehouseEvents||[]).map(e=>'<tr><td>'+esc(e.movement_date||e.created_at||"—")+'</td><td>'+esc(e.item_name)+'</td><td>'+eventLabels[e.event_type]+'</td><td>'+(e.length_cm?Math.floor(e.length_cm/100)+" م "+e.length_cm%100+" سم":e.quantity)+'</td><td>'+esc(e.permission_no||"—")+'</td><td>'+esc(e.salesperson||"—")+'</td><td>'+esc(e.actor_name||"—")+'</td><td>'+(state.user?.role==="admin"?'<button class="danger" data-admin-delete-event="'+e.id+'">حذف الإذن</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="8">لا توجد حركات مخزن مسجلة</td></tr>';
     }
+    function getStandType(n){return (state.standTypes||[]).find(x=>Number(x.stand_no)===Number(n))?.stand_type||"تنجيد";}
     function renderStands(){
-      if(!$("standsBody"))return;const q=($("standSearch").value||"").toLowerCase();const rows=state.stands.filter(x=>!q||x.item_name.toLowerCase().includes(q));
-      $("standsBody").innerHTML=rows.map(x=>{const outside=x.status==="outside";return '<tr><td>'+esc(x.item_name)+'</td><td>'+(x.cartela_type==="leather"?"جلد":"كرتون")+'</td><td>'+({cream:"كريمي",brown:"بني",black:"أسود"}[x.head_color]||"—")+'</td><td>'+x.stand_no+' — '+({1:'ستاير خفيف',2:'ستاير تقيل',3:'حرير',4:'حرير',5:'تنجيد',6:'تنجيد',7:'تنجيد',8:'تنجيد',9:'تنجيد',10:'تنجيد',11:'كوشن تنجيد'}[x.stand_no]||'')+'</td><td>'+(x.position_no||"—")+'</td><td>'+x.quantity+'</td><td>'+(outside?'<span class="badge warn">خارج المعرض</span>':'<span class="badge ok">في الستاند</span>')+'</td><td>'+(outside?esc(x.borrowed_to||"—"):"—")+'</td><td>'+esc(x.out_at||x.returned_at||x.updated_at||"—")+'</td><td>'+(outside?'<button class="success" data-stand-return="'+x.id+'">تسجيل رجوع</button>':'<button data-stand="'+x.id+'">إخراج لسيلز</button>')+'</td></tr>'}).join("")||'<tr><td colspan="10">لا توجد كارتلات</td></tr>';
+      if(!$("standsBody"))return;
+      const q=($("standSearch").value||"").toLowerCase();
+      const rows=state.stands.filter(x=>!q||x.item_name.toLowerCase().includes(q));
+      $("standsBody").innerHTML=rows.map(x=>{const outside=x.status==="outside";return '<tr><td>'+esc(x.item_name)+'</td><td>'+(x.cartela_type==="leather"?"جلد":"كرتون")+'</td><td>'+({cream:"كريمي",brown:"بني",black:"أسود"}[x.head_color]||"—")+'</td><td>'+x.stand_no+' — '+esc(getStandType(x.stand_no))+'</td><td>'+(x.position_no||"—")+'</td><td>'+x.quantity+'</td><td>'+(outside?'<span class="badge warn">خارج المعرض</span>':'<span class="badge ok">في الستاند</span>')+'</td><td>'+(outside?esc(x.borrowed_to||"—"):"—")+'</td><td>'+esc(x.out_at||x.returned_at||x.updated_at||"—")+'</td><td>'+(outside?'<button class="success" data-stand-return="'+x.id+'">تسجيل رجوع</button>':'<button data-stand="'+x.id+'">إخراج لسيلز</button>')+'</td></tr>'}).join("")||'<tr><td colspan="10">لا توجد كارتلات</td></tr>';
+      const isAdmin=state.user?.role==="admin";
+      $("standConfigPanel").classList.toggle("hidden",!isAdmin);
+      if(isAdmin)$("standTypeSettings").innerHTML=Array.from({length:11},(_,i)=>{const n=i+1,v=getStandType(n);return '<div><label>الستاند رقم '+n+'</label><select data-stand-type="'+n+'">'+["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن"].map(t=>'<option value="'+t+'" '+(t===v?'selected':'')+'>'+t+'</option>').join("")+'</select></div>';}).join("");
     }
     function renderAudit() {
       if (!$("auditBody")) return;
@@ -526,7 +532,7 @@
       state.cartelas = showroom.cartelas || [];
       state.loans = loans.loans || [];
       state.returns = returns.returns || [];
-      state.audit = audit.logs || []; state.lots=warehouse.lots||[]; state.warehouseEvents=warehouse.events||[]; state.stands=stands.items||[]; state.salespeople=sales.salespeople||[];
+      state.audit = audit.logs || []; state.lots=warehouse.lots||[]; state.warehouseEvents=warehouse.events||[]; state.stands=stands.items||[]; state.standTypes=stands.standTypes||[]; state.salespeople=sales.salespeople||[];
       renderAll(); renderWarehouse(); renderStands();
       if (state.user?.must_change_password) $("passBtn").click();
     }
@@ -639,6 +645,7 @@
     }
     $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value||0),item_name:$("whCatalogSearch").value.trim(),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,movement_date:$("whDate").value,quantity:Number($("whQty").value||0),length_cm:(Number($("whLengthM").value||0)*100+Number($("whLengthCm").value||0))});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSave").onclick=async()=>{try{await api("/api/showroom/stands/save",{item_name:$("standName").value,cartela_type:$("standType").value,head_color:$("standHead").value,stand_no:Number($("standNo").value),quantity:Number($("standQty").value)});notify("تمت إضافة الكارتلة للستاند بدون إذن");await loadDashboard();}catch(e){notify(e.message);}};
+    $("saveStandTypes").onclick=async()=>{const types=Array.from(document.querySelectorAll("[data-stand-type]")).map(el=>({stand_no:Number(el.dataset.standType),stand_type:el.value}));try{await api("/api/showroom/stands/types",{types});notify("تم حفظ أنواع الأستاندات");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSearch").oninput=renderStands;
     $("standName").onchange=()=>{const v=$("standName").value.trim();const hit=(state.catalog||[]).find(c=>c.category==="كارتلات"&&c.name.toLowerCase()===v.toLowerCase());if(hit)notify("تم اختيار الكارتلة من الكتالوج");};
     $("whDate").value = todayISO();
