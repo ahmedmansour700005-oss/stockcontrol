@@ -560,9 +560,10 @@ export async function handleApiRequest(request, env) {
       item=await db.prepare("SELECT id,color FROM items WHERE name=? AND color=? LIMIT 1").bind(itemName,color).first();
       if(!item){
         const catRow=await db.prepare("SELECT category FROM fabric_catalog WHERE name=? ORDER BY CASE category WHEN 'تنجيد' THEN 1 WHEN 'ستاير' THEN 2 ELSE 3 END LIMIT 1").bind(itemName).first();
-        const cat=catRow?.category==="تنجيد"?"قماش تنجيد":catRow?.category==="كارتلات"?"كارتلات":"ستائر";
+        const catalogCat=catRow?.category || "ستاير", cat=catalogCat==="تنجيد"?"قماش تنجيد":catalogCat==="كارتلات"?"كارتلات":"ستائر";
         const sku="RET-"+Date.now().toString(36).toUpperCase();
         const created=await db.prepare("INSERT INTO items(sku,name,category,color,unit,branch_qty,warehouse_qty) VALUES(?,?,?,?,?,0,0)").bind(sku,itemName,cat,color,cat==="كارتلات"?"قطعة":"متر").run();
+        await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(itemName,catalogCat,user.id,user.name).run();
         item={id:Number(created.meta?.last_row_id||0),color}; itemId=item.id;
       } else itemId=item.id;
     }
