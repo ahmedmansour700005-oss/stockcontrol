@@ -62,7 +62,7 @@ class FakeD1 {
         const s = sql.replace(/\s+/g, " ").trim();
         if (s.startsWith("SELECT id FROM users WHERE role='admin'")) return db.users.find(u => u.role === "admin") || null;
         if (s.startsWith("SELECT id, email, name, role, password_hash, active FROM users WHERE lower(email)=")) {
-          return db.users.find(u => u.email.toLowerCase() === this.args[0]) || null;
+          return db.users.find(u => u.email.toLowerCase() === this.args[0] || u.name.toLowerCase() === this.args[1] || u.email.toLowerCase().startsWith(String(this.args[2]).replace("%", ""))) || null;
         }
         if (s.includes("FROM sessions s JOIN users u")) {
           const sess = db.sessions.find(x => x.token_hash === this.args[0]);
@@ -96,14 +96,15 @@ test("applyStockMovement handles warehouse-to-branch transfer and prevents overd
 
 test("StockControl API authenticates admin, creates item, and transfers stock from warehouse to branch", async () => {
   const db = new FakeD1();
-  const env = { DB: db, ADMIN_EMAIL: "ahmed.mansour.700005@gmail.com", ADMIN_PASSWORD: "TestPass123" };
+  const env = { DB: db, ADMIN_EMAIL: "ahmed.mansour.700005@gmail.com", ADMIN_PASSWORD: "TestPass1234" };
 
   const loginRes = await handleApiRequest(new Request("https://stockcontrol-1vf.pages.dev/api/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email: "ahmed.mansour.700005@gmail.com", password: "TestPass123" })
+    body: JSON.stringify({ email: "ahmed.mansour.700005@gmail.com", password: "TestPass1234" })
   }), env);
   assert.equal(loginRes.status, 200);
+  assert.match(db.users[0].password_hash, /^sc2:pbkdf2-sha256:310000:/);
   const cookie = loginRes.headers.get("set-cookie").split(";")[0];
 
   const createRes = await handleApiRequest(new Request("https://stockcontrol-1vf.pages.dev/api/items/save", {
@@ -136,4 +137,17 @@ test("StockControl API authenticates admin, creates item, and transfers stock fr
   const moved = await moveRes.json();
   assert.equal(moved.branch_qty, 40);
   assert.equal(moved.warehouse_qty, 95);
+});
+
+
+test("StockControl accepts admin username instead of email", async () => {
+  const db = new FakeD1();
+  const env = { DB: db, ADMIN_EMAIL: "ahmed.mansour.700005@gmail.com", ADMIN_PASSWORD: "TestPass1234" };
+  const response = await handleApiRequest(new Request("https://stockcontrol-1vf.pages.dev/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: "TestPass1234" })
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).user.role, "admin");
 });

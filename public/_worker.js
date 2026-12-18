@@ -39,17 +39,41 @@ function randomHex(byteLen = 16) {
   return [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+const PASSWORD_ITERATIONS = 310000;
+
+function bytesToHex(bytes) {
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) return null;
+  return new Uint8Array(hex.match(/.{2}/g).map(x => parseInt(x, 16)));
+}
+
 async function hashPassword(password) {
-  const salt = randomHex(12);
-  const hash = await sha256Hex(`${salt}:${password}`);
-  return `sc1:${salt}:${hash}`;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS }, key, 256);
+  return `sc2:pbkdf2-sha256:${PASSWORD_ITERATIONS}:${bytesToHex(salt)}:${bytesToHex(bits)}`;
 }
 
 async function verifyPassword(password, stored) {
   const parts = String(stored || "").split(":");
-  if (parts.length !== 3 || parts[0] !== "sc1") return false;
-  const candidate = await sha256Hex(`${parts[1]}:${password}`);
-  return candidate === parts[2];
+  if (parts[0] === "sc1" && parts.length === 3) {
+    const candidate = await sha256Hex(`${parts[1]}:${password}`);
+    return candidate === parts[2];
+  }
+  if (parts[0] !== "sc2" || parts[1] !== "pbkdf2-sha256" || parts.length !== 5) return false;
+  const iterations = Number(parts[2]);
+  const salt = hexToBytes(parts[3]);
+  const expected = hexToBytes(parts[4]);
+  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000 || !salt || !expected) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(password)), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, expected.length * 8));
+  if (bits.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bits.length; i++) diff |= bits[i] ^ expected[i];
+  return diff === 0;
 }
 
 function readCookie(request, name) {
@@ -84,17 +108,25 @@ export async function ensureSchema(db, env) {
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS movements (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, type TEXT NOT NULL, qty REAL NOT NULL, before_branch REAL NOT NULL, after_branch REAL NOT NULL, before_warehouse REAL NOT NULL, after_warehouse REAL NOT NULL, note TEXT NOT NULL DEFAULT '', actor_email TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS cartelas (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'ستائر', linked_sku TEXT NOT NULL DEFAULT '', stand_location TEXT NOT NULL DEFAULT '', colors_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS cartela_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, cartela_id INTEGER NOT NULL, employee_name TEXT NOT NULL, borrowed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, due_at TEXT NOT NULL DEFAULT '', returned_at TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'borrowed' CHECK(status IN ('borrowed','returned')), notes TEXT NOT NULL DEFAULT '')").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS returns (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, qty REAL NOT NULL, reason TEXT NOT NULL, condition TEXT NOT NULL CHECK(condition IN ('good','inspect','damaged')), status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved_restock','approved_damaged','rejected')), invoice_ref TEXT NOT NULL DEFAULT '', created_by_id INTEGER NOT NULL, created_by_name TEXT NOT NULL, reviewed_by_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT NOT NULL DEFAULT '')").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER, actor_name TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     schemaReady = true;
   }
 
   const existingAdmin = await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").first();
   if (!existingAdmin) {
     const adminEmail = clean(env?.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL, 120).toLowerCase();
-    const adminPass = String(env?.ADMIN_PASSWORD || "Stock@2026");
-    const passHash = await hashPassword(adminPass);
-    await db.prepare("INSERT OR IGNORE INTO users(email, name, role, password_hash, active) VALUES(?, ?, 'admin', ?, 1)")
-      .bind(adminEmail, "مدير الاستوك", passHash)
-      .run();
+    // Never create an administrator with a public, hard-coded default password.
+    // Provision the first admin only when ADMIN_PASSWORD is configured as a Cloudflare secret.
+    const adminPass = String(env?.ADMIN_PASSWORD || "");
+    if (adminPass.length >= 12) {
+      const passHash = await hashPassword(adminPass);
+      await db.prepare("INSERT OR IGNORE INTO users(email, name, role, password_hash, active) VALUES(?, ?, 'admin', ?, 1)")
+        .bind(adminEmail, "مدير الاستوك", passHash)
+        .run();
+    }
   }
 }
 
@@ -182,12 +214,19 @@ export async function handleApiRequest(request, env) {
 
   if (request.method === "POST" && path === "/api/login") {
     const body = await request.json().catch(() => ({}));
-    const email = clean(body.email, 120).toLowerCase();
+    const identifier = clean(body.username || body.identifier || body.email, 120).toLowerCase();
     const password = String(body.password || "");
-    if (!email || !password) return json({ error: "أدخل الإيميل وكلمة المرور" }, 400);
-    const user = await db.prepare("SELECT id, email, name, role, password_hash, active FROM users WHERE lower(email)=?").bind(email).first();
+    if (!identifier || !password) return json({ error: "أدخل اسم المستخدم وكلمة المرور" }, 400);
+    // The administrator signs in with the short username "admin".
+    const loginEmail = identifier === "admin" ? clean(env?.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL, 120).toLowerCase() : identifier;
+    const user = await db.prepare("SELECT id, email, name, role, password_hash, active FROM users WHERE lower(email)=? OR lower(name)=? OR lower(email) LIKE ? LIMIT 1")
+      .bind(loginEmail, identifier, identifier + "@%").first();
     if (!user || !user.active || !await verifyPassword(password, user.password_hash)) {
       return json({ error: "بيانات الدخول غير صحيحة أو الحساب موقوف" }, 401);
+    }
+    // Upgrade legacy SHA-256 password hashes after a successful login.
+    if (String(user.password_hash || "").startsWith("sc1:")) {
+      await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPassword(password), user.id).run();
     }
     const token = randomHex(24);
     const tokenHash = await sha256Hex(token);
@@ -361,6 +400,110 @@ export async function handleApiRequest(request, env) {
       branch_qty: calc.afterBranch,
       warehouse_qty: calc.afterWarehouse
     });
+  }
+
+  const audit = async (action, targetType, targetId, details = "") => {
+    await db.prepare("INSERT INTO audit_logs(actor_id, actor_name, action, target_type, target_id, details) VALUES(?,?,?,?,?,?)")
+      .bind(user.id, user.name, action, targetType, String(targetId ?? ""), clean(details, 1000)).run();
+  };
+
+  if (request.method === "GET" && path === "/api/showroom") {
+    const rows = (await db.prepare("SELECT c.*, i.name AS item_name, i.warehouse_qty, i.unit FROM cartelas c LEFT JOIN items i ON i.sku=c.linked_sku ORDER BY c.updated_at DESC, c.id DESC").all()).results || [];
+    return json({ cartelas: rows });
+  }
+
+  if (request.method === "POST" && path === "/api/showroom/save") {
+    if (user.role !== "admin") return json({ error: "ليست لديك صلاحية إدارة الكارتلات" }, 403);
+    const b = await request.json().catch(() => ({}));
+    const id = Number(b.id || 0), code = clean(b.code, 60).toUpperCase(), title = clean(b.title, 160);
+    const status = clean(b.status || "active", 30);
+    if (!code || !title || !["active","updating","needs_refill","with_client","archived"].includes(status)) return json({error:"بيانات الكارتلة غير مكتملة"},400);
+    if (b.linked_sku) {
+      const item = await db.prepare("SELECT id FROM items WHERE sku=?").bind(clean(b.linked_sku,60).toUpperCase()).first();
+      if (!item) return json({error:"كود الصنف المرتبط غير موجود"},400);
+    }
+    try {
+      if (id) await db.prepare("UPDATE cartelas SET code=?,title=?,category=?,linked_sku=?,stand_location=?,colors_count=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(code,title,clean(b.category||"ستائر",60),clean(b.linked_sku,60).toUpperCase(),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400),id).run();
+      else await db.prepare("INSERT INTO cartelas(code,title,category,linked_sku,stand_location,colors_count,status,notes) VALUES(?,?,?,?,?,?,?,?)").bind(code,title,clean(b.category||"ستائر",60),clean(b.linked_sku,60).toUpperCase(),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400)).run();
+    } catch { return json({error:"كود الكارتلة مستخدم بالفعل"},409); }
+    await audit(id ? "update" : "create", "cartela", id || code, title);
+    return json({ok:true});
+  }
+
+  if (request.method === "GET" && path === "/api/showroom/loans") {
+    const rows = (await db.prepare("SELECT l.*, c.code AS cartela_code, c.title AS cartela_title FROM cartela_loans l JOIN cartelas c ON c.id=l.cartela_id ORDER BY l.id DESC LIMIT 200").all()).results || [];
+    return json({ loans: rows });
+  }
+
+  if (request.method === "POST" && path === "/api/showroom/loan") {
+    const b = await request.json().catch(() => ({}));
+    const cartelaId = Number(b.cartela_id || 0);
+    const employeeName = clean(b.employee_name, 100);
+    const dueAt = clean(b.due_at, 40);
+    if (!cartelaId || !employeeName) return json({ error: "اختر الكارتلة واكتب اسم الموظف المستلم" }, 400);
+    const cartela = await db.prepare("SELECT id, code, title, status FROM cartelas WHERE id=?").bind(cartelaId).first();
+    if (!cartela) return json({ error: "الكارتلة غير موجودة" }, 404);
+    if (cartela.status === "with_client") return json({ error: "الكارتلة مسجلة بالفعل خارج المعرض" }, 409);
+    const res = await db.prepare("INSERT INTO cartela_loans(cartela_id, employee_name, due_at, notes) VALUES(?,?,?,?)")
+      .bind(cartelaId, employeeName, dueAt, clean(b.notes, 300)).run();
+    await db.prepare("UPDATE cartelas SET status='with_client', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cartelaId).run();
+    const loanId = Number(res.meta?.last_row_id || 0);
+    await audit("checkout", "cartela", cartelaId, "استلام بواسطة " + employeeName + (dueAt ? " — موعد الإرجاع: " + dueAt : ""));
+    return json({ ok: true, id: loanId });
+  }
+
+  if (request.method === "POST" && path === "/api/showroom/return") {
+    const b = await request.json().catch(() => ({}));
+    const loanId = Number(b.loan_id || 0);
+    const loan = await db.prepare("SELECT * FROM cartela_loans WHERE id=? AND status='borrowed'").bind(loanId).first();
+    if (!loan) return json({ error: "عملية الاستعارة غير موجودة أو تم إرجاعها بالفعل" }, 404);
+    await db.prepare("UPDATE cartela_loans SET status='returned', returned_at=CURRENT_TIMESTAMP, notes=CASE WHEN ?='' THEN notes ELSE ? END WHERE id=?")
+      .bind(clean(b.notes, 300), clean(b.notes, 300), loanId).run();
+    await db.prepare("UPDATE cartelas SET status='active', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(loan.cartela_id).run();
+    await audit("checkin", "cartela", loan.cartela_id, "إرجاع من " + loan.employee_name);
+    return json({ ok: true });
+  }
+
+  if (request.method === "GET" && path === "/api/returns") {
+    const rows = (await db.prepare("SELECT r.*, i.sku, i.name AS item_name, i.unit FROM returns r JOIN items i ON i.id=r.item_id ORDER BY r.id DESC LIMIT 200").all()).results || [];
+    return json({returns:rows});
+  }
+
+  if (request.method === "POST" && path === "/api/returns/create") {
+    const b = await request.json().catch(() => ({}));
+    const itemId = Number(b.item_id || 0), qty = num(b.qty, NaN), reason = clean(b.reason,200);
+    const condition = clean(b.condition,20);
+    const item = await db.prepare("SELECT id FROM items WHERE id=?").bind(itemId).first();
+    if (!item || !Number.isFinite(qty) || qty <= 0 || !reason || !["good","inspect","damaged"].includes(condition)) return json({error:"راجع بيانات المرتجع"},400);
+    const res = await db.prepare("INSERT INTO returns(item_id,qty,reason,condition,invoice_ref,created_by_id,created_by_name) VALUES(?,?,?,?,?,?,?)").bind(itemId,qty,reason,condition,clean(b.invoice_ref,100),user.id,user.name).run();
+    const id = Number(res.meta?.last_row_id || 0);
+    await audit("create","return",id,reason);
+    return json({ok:true,id});
+  }
+
+  if (request.method === "POST" && path === "/api/returns/review") {
+    if (user.role !== "admin") return json({error:"اعتماد المرتجعات للأدمن فقط حاليًا"},403);
+    const b = await request.json().catch(() => ({}));
+    const id = Number(b.id || 0), decision = clean(b.decision,30), note = clean(b.note,300);
+    const ret = await db.prepare("SELECT * FROM returns WHERE id=? AND status='pending'").bind(id).first();
+    if (!ret) return json({error:"المرتجع غير موجود أو تمت مراجعته"},404);
+    if (!["approved_restock","approved_damaged","rejected"].includes(decision)) return json({error:"قرار الاعتماد غير صحيح"},400);
+    if (decision === "approved_restock") {
+      const item = await db.prepare("SELECT * FROM items WHERE id=?").bind(ret.item_id).first();
+      if (!item) return json({error:"الصنف المرتبط غير موجود"},404);
+      const before = num(item.warehouse_qty), after = num(before + num(ret.qty));
+      await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
+      await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'return_to_warehouse',?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,ret.qty,item.branch_qty,item.branch_qty,before,after,"مرتجع #"+id+" "+note,user.email,user.name).run();
+    }
+    await db.prepare("UPDATE returns SET status=?,reviewed_by_name=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").bind(decision,user.name,id).run();
+    await audit("review", "return", id, decision + (note ? " — " + note : ""));
+    return json({ok:true});
+  }
+
+  if (request.method === "GET" && path === "/api/audit") {
+    if (user.role !== "admin") return json({error:"غير مصرح"},403);
+    const rows = (await db.prepare("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 250").all()).results || [];
+    return json({logs:rows});
   }
 
   if (request.method === "POST" && path === "/api/users/save") {
