@@ -146,6 +146,7 @@
               <option value="بلاك أوت">بلاك أوت</option>
               <option value="شيفون وتول">شيفون وتول</option>
               <option value="قماش تنجيد">قماش تنجيد</option>
+              <option value="كارتلات">كارتلات</option>
               <option value="إكسسوار ستائر">إكسسوار ستائر</option>
               <option value="أخرى">أخرى</option>
             </select>
@@ -209,6 +210,8 @@
                 <th>الكمية</th>
                 <th>الفرع (قبل ← بعد)</th>
                 <th>المخزن (قبل ← بعد)</th>
+                <th>رقم الإذن</th>
+                <th>السيلز</th>
                 <th>المسؤول</th>
                 <th>ملاحظة</th>
               </tr>
@@ -240,26 +243,26 @@
           <button type="button" class="success" id="addReturnBtn">+ تسجيل مرتجع</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية</th><th>اللون</th><th>السيلز</th><th>السبب</th><th>حالة البضاعة</th><th>الحالة</th><th>المسؤول</th><th>إجراء</th></tr></thead>
+          <thead><tr><th>التاريخ</th><th>رقم الإذن</th><th>الصنف</th><th>الكمية</th><th>اللون</th><th>السيلز</th><th>السبب</th><th>حالة البضاعة</th><th>الحالة</th><th>المسؤول</th><th>إجراء</th></tr></thead>
           <tbody id="returnsBody"></tbody>
         </table></div>
       </section>
 
             <section id="tabWarehouse" class="card">
         <h3>دخول وصرف وقص المخزون</h3><div class="form-grid">
-        <div><label>الصنف</label><select id="whItem"></select></div>
+        <div style="grid-column:1/-1"><label>ابحث باسم الصنف من الكتالوج</label><input id="whCatalogSearch" list="warehouseCatalogOptions" placeholder="اكتب اسم القماش أو الكارتلة"><datalist id="warehouseCatalogOptions"></datalist></div><div><label>الصنف المسجل بالمخزون</label><select id="whItem"></select></div>
         <div><label>النوع</label><select id="whType"><option value="commercial_cartela">كارتلات تجاري</option><option value="consumer_cartela">كارتلات استهلاكي</option><option value="fabric_roll">توب قماش</option><option value="cut_return">تقطيع راجع</option></select></div>
         <div><label>رقم الإذن</label><input id="whPermit"></div><div><label>السيلز</label><select id="whSales"></select></div>
-        <div><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div><label>طول التوب — متر</label><input id="whLengthM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمترات</label><input id="whLengthCm" type="number" min="0" max="99" step="1" value="0"></div>
+        <div><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div><label>طول التوب — متر</label><input id="whLengthM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمترات</label><input id="whLengthCm" type="number" min="0" max="99" step="1" value="0"></div><div><label>تاريخ الحركة</label><input id="whDate" type="date"></div>
         <div><button id="whInbound" type="button" class="success">تسجيل دخول</button></div></div>
-        <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
       </section>
-      <section id="tabStands" class="card hidden"><h3>Showroom — 10 استاندات</h3>
-        <div class="form-grid"><div><label>اسم الكارتلة</label><input id="standName"></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
+      <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 10 استاندات</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
+        <div class="form-grid"><div><label>ابحث عن اسم الكارتلة من الكتالوج أو اكتب اسمًا جديدًا</label><input id="standName" list="cartelaCatalogOptions" placeholder="ابحث عن كارتلة..."><datalist id="cartelaCatalogOptions"></datalist></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
         <div><label>لون الهيد</label><select id="standHead"><option value="cream">كريمي</option><option value="brown">بني</option><option value="black">أسود</option></select></div>
         <div><label>الستاند</label><select id="standNo"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></div>
         <div><label>الكمية</label><input id="standQty" type="number" min="1" value="1"></div><div><button id="standSave" type="button" class="success">إضافة</button></div></div>
-        <input id="standSearch" placeholder="ابحث عن الكارتلة واعرف رقم الستاند"><div class="table-wrap"><table><thead><tr><th>الكارتلة</th><th>النوع</th><th>الهيد</th><th>الستاند</th><th>الكمية</th><th>إجراء</th></tr></thead><tbody id="standsBody"></tbody></table></div>
+        <input id="standSearch" placeholder="ابحث عن الكارتلة واعرف رقم الستاند"><div class="table-wrap"><table><thead><tr><th>الكارتلة</th><th>النوع</th><th>الهيد</th><th>الستاند</th><th>الكمية</th><th>رقم الإذن</th><th>السيلز</th><th>التاريخ</th><th>إجراء</th></tr></thead><tbody id="standsBody"></tbody></table></div>
       </section>
       <section id="tabAudit" class="card hidden">
         <h3 style="margin-top:0">سجل التدقيق — آخر 250 إجراء</h3>
@@ -301,7 +304,8 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script>
     const $ = id => document.getElementById(id);
-    const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], stands: [], salespeople: [], tab: "stock" };
+    const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+    const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], warehouseEvents: [], stands: [], salespeople: [], tab: "stock" };
     const ROLE_LABEL = { admin: "أدمن", branch: "موظف فرع", warehouse: "أمين مخزن" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
@@ -410,15 +414,17 @@
       const f = $("moveFilter").value;
       const rows = (state.movements || []).filter(m => !f || m.type === f);
       $("movementsBody").innerHTML = rows.length ? rows.map(m => `<tr>
-        <td>${esc(fmtDate(m.created_at))}</td>
+        <td>${esc(fmtDate(m.movement_date || m.created_at))}</td>
         <td><b>${esc(m.item_name || ("#" + m.item_id))}</b><div class="muted">${esc(m.item_sku || "")}</div></td>
         <td><span class="badge">${esc(MOVE_LABEL[m.type] || m.type)}</span></td>
         <td><b>${m.qty}</b> ${esc(m.item_unit || "")}</td>
         <td>${m.before_branch} ← <b>${m.after_branch}</b></td>
         <td>${m.before_warehouse} ← <b>${m.after_warehouse}</b></td>
+        <td>${esc(m.permission_no || "—")}</td>
+        <td>${esc(m.salesperson || "—")}</td>
         <td>${esc(m.actor_name || m.actor_email)}</td>
         <td>${esc(m.note || "—")}</td>
-      </tr>`).join("") : `<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
+      </tr>`).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
     }
 
     function renderShowroom() {
@@ -442,7 +448,7 @@
       const labels = {pending:"قيد المراجعة",approved_restock:"مقبول — في انتظار التحويل للمخزن",approved_damaged:"مقبول كتالف",rejected:"مرفوض"};
       const conditions = {good:"سليمة",inspect:"تحتاج فحص",damaged:"تالفة"};
       $("returnsBody").innerHTML = state.returns.map(x => `<tr>
-        <td>${fmtDate(x.created_at)}</td><td>${esc(x.item_name)} (${esc(x.sku)})</td>
+        <td>${fmtDate(x.movement_date || x.created_at)}</td><td>${esc(x.permission_no || x.invoice_ref || "—")}</td><td>${esc(x.item_name)} (${esc(x.sku)})</td>
         <td>${x.qty} ${esc(x.unit)}</td><td>${esc(x.color || "—")}</td><td>${esc(x.salesperson || "—")}</td><td>${esc(x.reason)}</td><td>${conditions[x.condition] || esc(x.condition)}</td>
         <td>${labels[x.status] || esc(x.status)}</td><td>${esc(x.created_by_name)}</td>
         <td>${state.user?.role === "admin" && x.status === "pending" ? '<button class="success" data-return-review="' + x.id + '" data-decision="approved_restock">موافقة</button> <button class="warn" data-return-review="' + x.id + '" data-decision="approved_damaged">اعتماد كتالف</button> <button class="danger" data-return-review="' + x.id + '" data-decision="rejected">رفض</button>' : (["admin","warehouse"].includes(state.user?.role) && x.status === "approved_restock" && !x.transferred_at ? '<button class="success" data-return-transfer="' + x.id + '">تحويل للمخزن</button>' : (x.transferred_at ? "تم التحويل بواسطة "+esc(x.transferred_by_name) : "—"))}</td>
@@ -451,14 +457,18 @@
 
     function renderWarehouse(){
       if(!$("warehouseLotsBody"))return;
-      $("whItem").innerHTML=state.items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.color||"")+'</option>').join("");
+      $("whItem").innerHTML='<option value="">-- اختر الصنف --</option>'+state.items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.color||"")+'</option>').join("");
+      $("cartelaCatalogOptions").innerHTML=(state.catalog||[]).filter(c=>c.category==="كارتلات").map(c=>`<option value="${esc(c.name)}"></option>`).join("");
+      $("warehouseCatalogOptions").innerHTML=(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("");
       $("whSales").innerHTML=state.salespeople.map(x=>'<option>'+esc(x)+'</option>').join("");
       const labels={commercial_cartela:"كارتلات تجاري",consumer_cartela:"كارتلات استهلاكي",fabric_roll:"توب قماش",cut_return:"تقطيع راجع"};
-      $("warehouseLotsBody").innerHTML=state.lots.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+labels[x.stock_type]+'</td><td>'+esc(x.permission_no)+'</td><td>'+esc(x.salesperson)+'</td><td>'+(x.stock_type==="fabric_roll"?(Math.floor(x.length_cm/100)+" م "+x.length_cm%100+" سم"):x.quantity)+'</td><td><button data-lot="'+x.id+'">'+(x.stock_type==="fabric_roll"?"قص توب":"صرف")+'</button></td></tr>').join("")||'<tr><td colspan="6">لا توجد أرصدة مسجلة</td></tr>';
+      $("warehouseLotsBody").innerHTML=state.lots.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+labels[x.stock_type]+'</td><td>'+esc(x.permission_no)+'</td><td>'+esc(x.salesperson)+'</td><td>'+esc(x.movement_date||x.created_at||"—")+'</td><td>'+(x.stock_type==="fabric_roll"?(Math.floor(x.length_cm/100)+" م "+x.length_cm%100+" سم"):x.quantity)+'</td><td><button data-lot="'+x.id+'">'+(x.stock_type==="fabric_roll"?"قص توب":"صرف")+'</button></td></tr>').join("")||'<tr><td colspan="7">لا توجد أرصدة مسجلة</td></tr>';
+      const eventLabels={inbound:"دخول",outbound:"صرف",cut:"قص توب",return_transfer:"تحويل مرتجع"};
+      $("warehouseEventsBody").innerHTML=(state.warehouseEvents||[]).map(e=>'<tr><td>'+esc(e.movement_date||e.created_at||"—")+'</td><td>'+esc(e.item_name)+'</td><td>'+eventLabels[e.event_type]+'</td><td>'+(e.length_cm?Math.floor(e.length_cm/100)+" م "+e.length_cm%100+" سم":e.quantity)+'</td><td>'+esc(e.permission_no||"—")+'</td><td>'+esc(e.salesperson||"—")+'</td><td>'+esc(e.actor_name||"—")+'</td></tr>').join("")||'<tr><td colspan="7">لا توجد حركات مخزن مسجلة</td></tr>';
     }
     function renderStands(){
       if(!$("standsBody"))return;const q=($("standSearch").value||"").toLowerCase();const rows=state.stands.filter(x=>!q||x.item_name.toLowerCase().includes(q));
-      $("standsBody").innerHTML=rows.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+(x.cartela_type==="leather"?"جلد":"كرتون")+'</td><td>'+({cream:"كريمي",brown:"بني",black:"أسود"}[x.head_color])+'</td><td>'+x.stand_no+'</td><td>'+x.quantity+'</td><td><button data-stand="'+x.id+'">إزالة</button></td></tr>').join("")||'<tr><td colspan="6">لا توجد كارتلات</td></tr>';
+      $("standsBody").innerHTML=rows.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+(x.cartela_type==="leather"?"جلد":"كرتون")+'</td><td>'+({cream:"كريمي",brown:"بني",black:"أسود"}[x.head_color])+'</td><td>'+x.stand_no+'</td><td>'+x.quantity+'</td><td>'+esc(x.permission_no||"—")+'</td><td>'+esc(x.salesperson||"—")+'</td><td>'+esc(x.movement_date||x.updated_at||"—")+'</td><td><button data-stand="'+x.id+'">إزالة</button></td></tr>').join("")||'<tr><td colspan="9">لا توجد كارتلات</td></tr>';
     }
     function renderAudit() {
       if (!$("auditBody")) return;
@@ -493,6 +503,7 @@
       renderMovements();
       renderUsers();
       $("addCartelaBtn").classList.toggle("hidden", !canManageStock);
+      $("cartelaCatalogBtn").classList.toggle("hidden", !isAdmin);
       $("auditTabBtn").classList.toggle("hidden", !isAdmin);
       renderShowroom();
       renderReturns();
@@ -515,7 +526,7 @@
       state.cartelas = showroom.cartelas || [];
       state.loans = loans.loans || [];
       state.returns = returns.returns || [];
-      state.audit = audit.logs || []; state.lots=warehouse.lots||[]; state.stands=stands.items||[]; state.salespeople=sales.salespeople||[];
+      state.audit = audit.logs || []; state.lots=warehouse.lots||[]; state.warehouseEvents=warehouse.events||[]; state.stands=stands.items||[]; state.salespeople=sales.salespeople||[];
       renderAll(); renderWarehouse(); renderStands();
       if (state.user?.must_change_password) $("passBtn").click();
     }
@@ -584,7 +595,7 @@
         <form id="moveModalForm" style="display:grid;gap:12px">
           <div><label>نوع الحركة</label><select id="mvType">${options.map(([k, l]) => `<option value="${k}" ${k===defaultType?"selected":""}>${l}</option>`).join("")}</select></div>
           <div><label>الكمية (${esc(item.unit)})</label><input id="mvQty" type="number" step="0.01" min="0" required placeholder="مثال: 15"></div>
-          <div><label>ملاحظة / رقم الفاتورة</label><input id="mvNote" placeholder="مثال: تحويل لأوردر عميل أو جرد"></div>
+          <div><label>رقم الإذن</label><input id="mvPermit" required></div><div><label>السيلز</label><select id="mvSales" required>${state.salespeople.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></div><div><label>تاريخ الحركة</label><input id="mvDate" type="date" value="${todayISO()}" required></div><div><label>ملاحظة</label><input id="mvNote" placeholder="تفاصيل إضافية"></div>
           <div class="row" style="justify-content:flex-end">
             <button type="button" class="secondary" id="mvCancel">إلغاء</button>
             <button type="submit">تنفيذ الحركة</button>
@@ -599,6 +610,9 @@
             item_id: item.id,
             type: $("mvType").value,
             qty: Number($("mvQty").value),
+            permission_no: $("mvPermit").value,
+            salesperson: $("mvSales").value,
+            movement_date: $("mvDate").value,
             note: $("mvNote").value
           });
           closeModal();
@@ -618,21 +632,26 @@
     $("logoutBtn").onclick = async () => { await api("/api/logout", {}); state.user = null; renderAll(); };
     $("refreshBtn").onclick = () => loadDashboard().catch(e => notify(e.message));
     $("addItemBtn").onclick = () => showItemModal();
-    $("catalogBtn").onclick = () => {
-      openModal(`<h3 style="margin-top:0">استيراد كتالوج الأقمشة</h3><p class="muted">ارفع ملف Excel يحتوي على أسماء الأقمشة. سيتم استيراد الأسماء فقط دون إضافة أي أرصدة للمخزون.</p><form id="catalogImportForm" style="display:grid;gap:12px"><div><label>تصنيف كل الأسماء الموجودة في الملف</label><select id="catalogCategory"><option value="تنجيد">تنجيد</option><option value="ستاير">ستاير</option><option value="كارتلات">كارتلات</option></select></div><div><label>ملف Excel أو CSV</label><input id="catalogFile" type="file" accept=".xlsx,.xls,.csv" required></div><div class="row" style="justify-content:flex-end"><button type="button" class="secondary" id="catalogCancel">إلغاء</button><button type="submit">استيراد الأسماء</button></div></form>`);
+    $("catalogBtn").onclick = () => openCatalogImport("fabric");
+    $("cartelaCatalogBtn").onclick = () => openCatalogImport("cartela");
+    function openCatalogImport(kind) {
+      openModal(`<h3 style="margin-top:0">${kind==="cartela"?"استيراد كتالوج الكارتلات":"استيراد كتالوج الأقمشة"}</h3><p class="muted">سيتم استيراد الأسماء فقط دون إضافة أرصدة تلقائيًا.</p><form id="catalogImportForm" style="display:grid;gap:12px"><div><label>التصنيف</label><select id="catalogCategory" ${kind==="cartela"?"disabled":""}><option value="تنجيد">تنجيد</option><option value="ستاير">ستاير</option><option value="كارتلات" ${kind==="cartela"?"selected":""}>كارتلات</option></select></div><div><label>ملف Excel أو CSV</label><input id="catalogFile" type="file" accept=".xlsx,.xls,.csv" required></div><div class="row" style="justify-content:flex-end"><button type="button" class="secondary" id="catalogCancel">إلغاء</button><button type="submit">استيراد الأسماء</button></div></form>`);
       $("catalogCancel").onclick=closeModal;
-      $("catalogImportForm").onsubmit=async ev=>{ev.preventDefault();const file=$("catalogFile").files[0];if(!file)return;try{if(!window.XLSX)throw new Error("مكتبة قراءة Excel لم تحمل، حدّث الصفحة وحاول مرة أخرى");const bytes=await file.arrayBuffer();const wb=XLSX.read(bytes,{type:"array"});const sheet=wb.Sheets[wb.SheetNames[0]];const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:""});if(!matrix.length)throw new Error("الملف فارغ");const first=matrix[0].map(v=>String(v).trim().toLowerCase());const nameIndex=first.findIndex(v=>["name","اسم القماش","اسم الصنف","الاسم","القماش","fabric","fabric name","item name","product name","اسم المنتج","الخامة"].includes(v));const rows=matrix.slice(nameIndex>=0?1:0).map(row=>String(row[nameIndex>=0?nameIndex:0]||"").trim()).filter(Boolean);if(!rows.length)throw new Error("لم أجد أسماء في العمود الأول أو عمود الاسم");const result=await api("/api/catalog/import",{category:$("catalogCategory").value,rows});closeModal();notify("تم استيراد "+result.created+" اسم، وتخطي "+result.skipped+" مكرر أو فارغ");await loadDashboard();}catch(err){notify(err.message);} };
-    };
-    $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,quantity:Number($("whQty").value||0),length_cm:(Number($("whLengthM").value||0)*100+Number($("whLengthCm").value||0))});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
-    $("standSave").onclick=async()=>{try{await api("/api/showroom/stands/save",{item_name:$("standName").value,cartela_type:$("standType").value,head_color:$("standHead").value,stand_no:Number($("standNo").value),quantity:Number($("standQty").value)});notify("تمت إضافة الكارتلة");await loadDashboard();}catch(e){notify(e.message);}};
+      $("catalogImportForm").onsubmit=async ev=>{ev.preventDefault();const file=$("catalogFile").files[0];if(!file)return;try{if(!window.XLSX)throw new Error("مكتبة قراءة Excel لم تحمل، حدّث الصفحة وحاول مرة أخرى");const bytes=await file.arrayBuffer();const wb=XLSX.read(bytes,{type:"array"});const sheet=wb.Sheets[wb.SheetNames[0]];const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:""});if(!matrix.length)throw new Error("الملف فارغ");const first=matrix[0].map(v=>String(v).trim().toLowerCase());const nameIndex=first.findIndex(v=>["name","اسم القماش","اسم الصنف","اسم الكارتلة","اسم الكارتلات","الاسم","القماش","الكارتلة","fabric","fabric name","item name","product name","cartela","cartela name","اسم المنتج","الخامة"].includes(v));const rows=matrix.slice(nameIndex>=0?1:0).map(row=>String(row[nameIndex>=0?nameIndex:0]||"").trim()).filter(Boolean);if(!rows.length)throw new Error("لم أجد أسماء في العمود الأول أو عمود الاسم");const result=await api("/api/catalog/import",{category:(kind==="cartela"?"كارتلات":$("catalogCategory").value),rows});closeModal();notify("تم استيراد "+result.created+" اسم، وتخطي "+result.skipped+" مكرر أو فارغ");await loadDashboard();}catch(err){notify(err.message);} };
+    }
+    $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value||0),item_name:$("whCatalogSearch").value.trim(),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,movement_date:$("whDate").value,quantity:Number($("whQty").value||0),length_cm:(Number($("whLengthM").value||0)*100+Number($("whLengthCm").value||0))});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
+    $("standSave").onclick=async()=>{const permission_no=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز ("+state.salespeople.join("، ")+")"),movement_date=prompt("تاريخ الحركة YYYY-MM-DD",todayISO());if(!permission_no||!state.salespeople.includes(salesperson)||!movement_date)return;try{await api("/api/showroom/stands/save",{item_name:$("standName").value,cartela_type:$("standType").value,head_color:$("standHead").value,stand_no:Number($("standNo").value),quantity:Number($("standQty").value),permission_no,salesperson,movement_date});notify("تمت إضافة الكارتلة");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSearch").oninput=renderStands;
-    $("warehouseLotsBody").onclick=async e=>{const b=e.target.closest("[data-lot]");if(!b)return;const lot=state.lots.find(x=>x.id===Number(b.dataset.lot));if(!lot)return;const roll=lot.stock_type==="fabric_roll",n=roll?(Number(prompt("طول القص بالمتر")||0)*100+Number(prompt("السنتيمترات المتبقية من المتر (0–99)")||0)):Number(prompt("الكمية المراد صرفها")),permit=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز المستلم");if(!(n>0)||!permit||!salesperson)return;try{await api(roll?"/api/warehouse/cut":"/api/warehouse/outbound",roll?{lot_id:lot.id,length_cm:n,permission_no:permit,salesperson}:{lot_id:lot.id,quantity:n,permission_no:permit,salesperson});notify("تم تسجيل الحركة");await loadDashboard();}catch(err){notify(err.message);}};
-    $("standsBody").onclick=async e=>{const b=e.target.closest("[data-stand]");if(!b)return;const quantity=Number(prompt("الكمية المراد إزالتها")),reason=prompt("سبب الإزالة أو اسم السيلز المستلم");if(!(quantity>0)||!reason)return;try{await api("/api/showroom/stands/remove",{id:Number(b.dataset.stand),quantity,reason});notify("تم تسجيل الإزالة");await loadDashboard();}catch(err){notify(err.message);}};
-    $("addReturnBtn").onclick = async () => {
-      const itemId=Number(prompt("رقم الصنف من جدول الاستوك")); const qty=Number(prompt("عدد الأمتار أو الكمية"));
-      const color=prompt("اللون")||""; const salesperson=prompt("اسم السيلز: عبدالرحمن، عبدالله، طارق، إبراهيم، محمد، أحمد")||"";
-      const reason=prompt("سبب المرتجع")||""; if(!itemId||!(qty>0)||!reason||!salesperson)return;
-      try{await api("/api/returns/create",{item_id:itemId,qty,reason,condition:"good",color,salesperson,length_cm:Math.round(qty*100)});notify("تم تسجيل المرتجع في انتظار موافقة الإدارة");await loadDashboard();}catch(e){notify(e.message);}
+    $("standName").onchange=()=>{const v=$("standName").value.trim();const hit=(state.catalog||[]).find(c=>c.category==="كارتلات"&&c.name.toLowerCase()===v.toLowerCase());if(hit)notify("تم اختيار الكارتلة من الكتالوج");};
+    $("whDate").value = todayISO();
+    $("whCatalogSearch").onchange=()=>{const name=$("whCatalogSearch").value.trim();const item=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase());if(item)$("whItem").value=String(item.id);else if(name){$("whItem").value="";notify("سيتم إنشاء الصنف تلقائيًا عند تسجيل دخول الكمية.");}};
+    $("warehouseLotsBody").onclick=async e=>{const b=e.target.closest("[data-lot]");if(!b)return;const lot=state.lots.find(x=>x.id===Number(b.dataset.lot));if(!lot)return;const roll=lot.stock_type==="fabric_roll",n=roll?(Number(prompt("طول القص بالمتر")||0)*100+Number(prompt("السنتيمترات المتبقية من المتر (0–99)")||0)):Number(prompt("الكمية المراد صرفها")),permit=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز المستلم ("+state.salespeople.join("، ")+")"),movement_date=prompt("تاريخ الحركة YYYY-MM-DD",todayISO());if(!(n>0)||!permit||!state.salespeople.includes(salesperson)||!movement_date)return;try{await api(roll?"/api/warehouse/cut":"/api/warehouse/outbound",roll?{lot_id:lot.id,length_cm:n,permission_no:permit,salesperson,movement_date}:{lot_id:lot.id,quantity:n,permission_no:permit,salesperson,movement_date});notify("تم تسجيل الحركة");await loadDashboard();}catch(err){notify(err.message);}};
+    $("standsBody").onclick=async e=>{const b=e.target.closest("[data-stand]");if(!b)return;const quantity=Number(prompt("الكمية المراد إزالتها")),reason=prompt("سبب الإزالة أو اسم السيلز المستلم"),permission_no=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز ("+state.salespeople.join("، ")+")"),movement_date=prompt("تاريخ الحركة YYYY-MM-DD",todayISO());if(!(quantity>0)||!reason||!permission_no||!state.salespeople.includes(salesperson)||!movement_date)return;try{await api("/api/showroom/stands/remove",{id:Number(b.dataset.stand),quantity,reason,permission_no,salesperson,movement_date});notify("تم تسجيل الإزالة");await loadDashboard();}catch(err){notify(err.message);}};
+    $("addReturnBtn").onclick = () => {
+      const names=[...new Set([...(state.items||[]).map(x=>x.name),...(state.catalog||[]).map(x=>x.name)])];
+      openModal(`<h3 style="margin-top:0">تسجيل مرتجع</h3><form id="returnForm" class="form-grid"><div style="grid-column:1/-1"><label>ابحث عن اسم الصنف</label><input id="retName" list="returnCatalogOptions" required placeholder="اكتب اسم القماش أو اختر من النتائج"><datalist id="returnCatalogOptions">${names.map(n=>`<option value="${esc(n)}"></option>`).join("")}</datalist></div><div><label>الكمية / الأمتار</label><input id="retQty" type="number" min="0.01" step="0.01" required></div><div><label>اللون</label><input id="retColor" placeholder="اللون (إن وجد)"></div><div><label>السيلز</label><select id="retSales" required>${state.salespeople.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></div><div><label>رقم الإذن</label><input id="retPermit" required></div><div><label>التاريخ</label><input id="retDate" type="date" value="${todayISO()}" required></div><div><label>سبب المرتجع</label><input id="retReason" required></div><div><label>حالة البضاعة</label><select id="retCondition"><option value="good">سليمة</option><option value="inspect">تحتاج فحص</option><option value="damaged">تالفة</option></select></div><div class="row" style="grid-column:1/-1;justify-content:flex-end"><button type="button" class="secondary" id="retCancel">إلغاء</button><button type="submit" class="success">تسجيل المرتجع</button></div></form>`);
+      $("retCancel").onclick=closeModal;
+      $("retForm").onsubmit=async e=>{e.preventDefault();const name=$("retName").value.trim();const existing=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase()&&(!$("retColor").value||x.color===$("retColor").value));try{await api("/api/returns/create",{item_id:existing?.id||0,item_name:name,qty:Number($("retQty").value),reason:$("retReason").value,condition:$("retCondition").value,color:$("retColor").value||(existing?.color||""),salesperson:$("retSales").value,permission_no:$("retPermit").value,movement_date:$("retDate").value,length_cm:Math.round(Number($("retQty").value)*100)});closeModal();notify("تم تسجيل المرتجع في انتظار موافقة الإدارة");await loadDashboard();}catch(err){notify(err.message);}};
     };
     $("returnsBody").onclick=async e=>{
       const review=e.target.closest("[data-return-review]"); if(review){try{await api("/api/returns/review",{id:Number(review.dataset.returnReview),decision:review.dataset.decision,note:""});notify("تم تسجيل قرار الإدارة");await loadDashboard();}catch(err){notify(err.message);}return;}
