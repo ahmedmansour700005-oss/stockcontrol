@@ -113,6 +113,7 @@ export async function ensureSchema(db, env) {
       await db.prepare("INSERT OR IGNORE INTO user_security(user_id,must_change_password) SELECT id,1 FROM users WHERE email=?").bind(email).run();
     }
     await db.prepare("UPDATE user_security SET assigned_role=CASE (SELECT email FROM users WHERE id=user_security.user_id) WHEN 'abdelrahman@stockcontrol.local' THEN 'showroom' WHEN 'amir@stockcontrol.local' THEN 'showroom' WHEN 'mahmoud@stockcontrol.local' THEN 'warehouse' WHEN 'mostafa@stockcontrol.local' THEN 'warehouse' ELSE assigned_role END WHERE user_id IN (SELECT id FROM users WHERE email IN ('abdelrahman@stockcontrol.local','amir@stockcontrol.local','mahmoud@stockcontrol.local','mostafa@stockcontrol.local'))").run();
+    await db.prepare("UPDATE user_security SET assigned_role='stock_manager' WHERE assigned_role='' AND user_id IN (SELECT id FROM users WHERE replace(replace(name,'أ','ا'),'إ','ا') IN ('احمد منصور','احمدمنصور'))").run();
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
