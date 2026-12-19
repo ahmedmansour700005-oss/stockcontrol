@@ -102,7 +102,6 @@ export async function ensureSchema(db, env) {
     ).run();
     await db.prepare("CREATE TABLE IF NOT EXISTS user_security (user_id INTEGER PRIMARY KEY, must_change_password INTEGER NOT NULL DEFAULT 0, assigned_role TEXT NOT NULL DEFAULT '')").run();
     try { await db.prepare("ALTER TABLE user_security ADD COLUMN assigned_role TEXT NOT NULL DEFAULT ''").run(); } catch {}
-    await db.prepare("UPDATE user_security SET assigned_role=CASE (SELECT email FROM users WHERE id=user_security.user_id) WHEN 'abdelrahman@stockcontrol.local' THEN 'showroom' WHEN 'amir@stockcontrol.local' THEN 'showroom' WHEN 'mahmoud@stockcontrol.local' THEN 'warehouse' WHEN 'mostafa@stockcontrol.local' THEN 'warehouse' ELSE assigned_role END WHERE user_id IN (SELECT id FROM users WHERE email IN ('abdelrahman@stockcontrol.local','amir@stockcontrol.local','mahmoud@stockcontrol.local','mostafa@stockcontrol.local'))").run();
     const initialWarehouseUsers = [
       ["abdelrahman@stockcontrol.local","عبدالرحمن","sc2:pbkdf2-sha256:100000:6f72ae4b86e0dea0928f8a3141381cae:656ef0fef0568a2ffd3a358506252783870ba8bb0104caf1a992df8e3b469d80"],
       ["amir@stockcontrol.local","أمير","sc2:pbkdf2-sha256:100000:c3168a0ba4d856a6c4906157dccc2d89:bccc5a5c919c1920db5d0ff56b67e064a6e6475f6c2e7fed7bfd353fda61c0b4"],
@@ -114,6 +113,7 @@ export async function ensureSchema(db, env) {
       await db.prepare("INSERT OR IGNORE INTO user_security(user_id,must_change_password) SELECT id,1 FROM users WHERE email=?").bind(email).run();
       await db.prepare("UPDATE users SET password_hash=? WHERE email=? AND EXISTS (SELECT 1 FROM user_security WHERE user_id=users.id AND must_change_password=1)").bind(hash,email).run();
     }
+    await db.prepare("UPDATE user_security SET assigned_role=CASE (SELECT email FROM users WHERE id=user_security.user_id) WHEN 'abdelrahman@stockcontrol.local' THEN 'showroom' WHEN 'amir@stockcontrol.local' THEN 'showroom' WHEN 'mahmoud@stockcontrol.local' THEN 'warehouse' WHEN 'mostafa@stockcontrol.local' THEN 'warehouse' ELSE assigned_role END WHERE user_id IN (SELECT id FROM users WHERE email IN ('abdelrahman@stockcontrol.local','amir@stockcontrol.local','mahmoud@stockcontrol.local','mostafa@stockcontrol.local'))").run();
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
