@@ -150,6 +150,7 @@
               <option value="إكسسوار ستائر">إكسسوار ستائر</option>
               <option value="أخرى">أخرى</option>
             </select>
+            <select id="stockCategoryFilter"><option value="">كل فئات المخزون</option><option value="full_rolls">أتـواب كاملة</option><option value="cartelas">كارتلات</option><option value="cut_fabric">قماش تقطيع</option></select>
             <select id="alertFilter" style="max-width:190px">
               <option value="">كل الأصناف</option>
               <option value="low_branch">نواقص الفرع فقط</option>
@@ -162,8 +163,8 @@
             <button type="button" class="secondary hidden" id="catalogBtn">📚 استيراد كتالوج Excel</button>
             <button type="button" class="secondary" id="exportCsvBtn">⬇️ تصدير Excel (CSV)</button>
             <label class="secondary hidden" id="importCsvLabel" style="margin:0;padding:9px 14px;border-radius:10px;cursor:pointer;background:var(--card2);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:700">
-              ⬆️ استيراد CSV
-              <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden">
+              ⬆️ استيراد Excel / CSV
+              <select id="importStockCategory" style="max-width:150px"><option value="full_rolls">أتـواب كاملة</option><option value="cartelas">كارتلات</option><option value="cut_fabric">قماش تقطيع</option></select><input id="importCsvInput" type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="hidden">
             </label>
           </div>
         </div>
@@ -377,6 +378,7 @@
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
+        const stockCat=$("stockCategoryFilter")?.value||""; if(stockCat && (x.stock_category||"full_rolls")!==stockCat)return false;
         if (al === "low_branch" && x.branch_qty > x.min_branch_qty) return false;
         if (al === "low_warehouse" && x.warehouse_qty > x.min_warehouse_qty) return false;
         if (al === "need_transfer" && !(x.branch_qty <= x.min_branch_qty && x.warehouse_qty > 0)) return false;
@@ -574,13 +576,14 @@
     }
 
     function showItemModal(item = null) {
-      const x = item || { sku: "", name: "", category: "ستائر", color: "", unit: "متر", branch_qty: 0, warehouse_qty: 0, min_branch_qty: 10, min_warehouse_qty: 20, notes: "" };
+      const x = item || { stock_category: "full_rolls", sku: "", name: "", category: "ستائر", color: "", unit: "متر", branch_qty: 0, warehouse_qty: 0, min_branch_qty: 10, min_warehouse_qty: 20, notes: "" };
       openModal(`
         <h3 style="margin-top:0">${item ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}</h3>
         <form id="itemModalForm" class="form-grid">
           <div><label>كود الصنف (اختياري — يتولد تلقائيًا)</label><input id="mSku" value="${esc(x.sku)}" placeholder="اتركه فارغًا للتوليد التلقائي"></div>
           <div style="grid-column:1/-1"><label>ابحث عن اسم القماش في الكتالوج (أو اكتب اسمًا جديدًا)</label><input id="mCatalogSearch" list="fabricCatalogOptions" placeholder="اكتب اسم القماش للبحث..." autocomplete="off"><datalist id="fabricCatalogOptions">${(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("")}</datalist><div class="muted">اختيار اسم من النتائج يحدد التصنيف تلقائيًا. لو مش موجود، اكتب الاسم يدويًا.</div></div>
           <div><label>اسم الصنف</label><input id="mName" required value="${esc(x.name)}"></div>
+          <div><label>فئة المخزون</label><select id="mStockCategory"><option value="full_rolls" ${x.stock_category==="full_rolls"||!x.stock_category?"selected":""}>أتـواب كاملة</option><option value="cartelas" ${x.stock_category==="cartelas"?"selected":""}>كارتلات</option><option value="cut_fabric" ${x.stock_category==="cut_fabric"?"selected":""}>قماش تقطيع</option></select></div>
           <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","كارتلات","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
           <div><label>اللون</label><input id="mColor" value="${esc(x.color)}"></div>
           <div><label>الوحدة</label><select id="mUnit">${["متر","رول","قطعة"].map(u => `<option value="${u}" ${x.unit===u?"selected":""}>${u}</option>`).join("")}</select></div>
@@ -603,6 +606,7 @@
             sku: $("mSku").value,
             name: $("mName").value,
             category: $("mCat").value,
+            stock_category: $("mStockCategory").value,
             color: $("mColor").value,
             unit: $("mUnit").value,
             branch_qty: item ? item.branch_qty : 0,
@@ -790,37 +794,27 @@
     };
 
     $("exportCsvBtn").onclick = () => {
-      const headers = ["sku", "name", "category", "color", "unit", "branch_qty", "warehouse_qty", "min_branch_qty", "min_warehouse_qty"];
-      const lines = [headers.join(","), ...state.items.map(x => headers.map(h => `"${String(x[h] ?? "").replace(/"/g, '""')}"`).join(","))];
-      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "stockcontrol-" + new Date().toISOString().slice(0, 10) + ".csv";
-      a.click();
+      const headers=["sku","name","stock_category","category","color","unit","branch_qty","warehouse_qty","min_branch_qty","min_warehouse_qty"];
+      const rows=[headers,...state.items.map(x=>headers.map(k=>x[k]??""))];
+      const ws=XLSX.utils.aoa_to_sheet(rows),wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"المخزون");
+      XLSX.writeFile(wb,"stockcontrol-"+new Date().toISOString().slice(0,10)+".xlsx");
     };
-
     $("importCsvInput").onchange = async e => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const text = (await file.text()).replace(/^\uFEFF/, "");
-      const lines = text.split(/\r?\n/).filter(Boolean);
-      if (lines.length < 2) return notify("ملف CSV فارغ");
-      const headers = lines[0].split(",").map(h => h.replace(/^"|"$/g, "").trim());
-      const rows = lines.slice(1).map(line => {
-        const cols = line.split(",").map(c => c.replace(/^"|"$/g, "").trim());
-        const obj = {};
-        headers.forEach((h, i) => obj[h] = cols[i] ?? "");
-        return obj;
-      });
+      const file=e.target.files?.[0];if(!file)return;
       try {
-        const r = await api("/api/items/import", { rows });
-        notify(`تم الاستيراد: ${r.created} جديد، ${r.updated} محدث`);
-        await loadDashboard();
-      } catch (err) { notify(err.message); }
-      e.target.value = "";
+        if(!window.XLSX)throw new Error("مكتبة Excel لم تحمل، حدّث الصفحة");
+        let rows;
+        if(/\.csv$/i.test(file.name)){
+          const raw=(await file.text()).replace(/^\uFEFF/,""),lines=raw.split(/\r?\n/).filter(Boolean);
+          const headers=lines[0].split(",").map(v=>v.replace(/^"|"$/g,"").trim());
+          rows=lines.slice(1).map(line=>{const cols=line.split(",").map(v=>v.replace(/^"|"$/g,"").trim()),o={};headers.forEach((k,i)=>o[k]=cols[i]??"");return o;});
+        } else { const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}); rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""}); }
+        const result=await api("/api/items/import",{rows,stock_category:$("importStockCategory").value});
+        notify("تم الاستيراد: "+result.created+" جديد، "+result.updated+" محدث");await loadDashboard();
+      } catch(err){notify(err.message);} e.target.value="";
     };
-
-    $("usersBody").onclick = async e => {
+    $("stockCategoryFilter").onchange=renderItems;
+        $("usersBody").onclick = async e => {
       const btn = e.target.closest("[data-user-reset],[data-user-active]");
       if (!btn) return;
       const target = state.users.find(x => x.id === Number(btn.dataset.userReset || btn.dataset.userActive));
