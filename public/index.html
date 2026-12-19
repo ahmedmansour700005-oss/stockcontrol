@@ -162,9 +162,7 @@
             <select id="stockCategoryFilter"><option value="">كل فئات المخزون</option><option value="full_rolls">أتـواب كاملة</option><option value="cartelas">كارتلات</option><option value="cut_fabric">قماش تقطيع</option></select>
             <select id="alertFilter" style="max-width:190px">
               <option value="">كل الأصناف</option>
-              <option value="low_branch">نواقص الفرع فقط</option>
               <option value="low_warehouse">نواقص المخزن فقط</option>
-              <option value="need_transfer">يحتاج تحويل من المخزن</option>
             </select>
           </div>
           <div class="row">
@@ -374,7 +372,6 @@
         ["إجمالي الأصناف", s.totalItems || 0, ""],
         ["إجمالي رصيد الفرع", s.branchTotalQty || 0, ""],
         ["إجمالي رصيد المخزن", s.warehouseTotalQty || 0, ""],
-        ["نواقص الفرع", s.lowBranchCount || 0, s.lowBranchCount ? "color:#fca5a5" : "color:#6ee7b7"],
         ["نواقص المخزن", s.lowWarehouseCount || 0, s.lowWarehouseCount ? "color:#fcd34d" : "color:#6ee7b7"],
       ].map(([label, val, st]) => `<div class="kpi"><small>${label}</small><strong style="${st}">${val}</strong></div>`).join("");
     }
@@ -389,21 +386,14 @@
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
         if (cat && x.category !== cat) return false;
         const stockCat=$("stockCategoryFilter")?.value||""; if(stockCat && (x.stock_category||"full_rolls")!==stockCat)return false;
-        if (al === "low_branch" && x.branch_qty > x.min_branch_qty) return false;
         if (al === "low_warehouse" && x.warehouse_qty > x.min_warehouse_qty) return false;
-        if (al === "need_transfer" && !(x.branch_qty <= x.min_branch_qty && x.warehouse_qty > 0)) return false;
         return true;
       });
       $("itemsBody").innerHTML = rows.length ? rows.map(x => {
-        const lowB = x.branch_qty <= x.min_branch_qty;
-        const lowW = x.warehouse_qty <= x.min_warehouse_qty;
-        const statusBadge = lowB && x.warehouse_qty > 0
-          ? `<span class="badge warn">الفرع ناقص — متاح بالمخزن</span>`
-          : lowB
-            ? `<span class="badge danger">نقص بالفرع</span>`
-            : lowW
-              ? `<span class="badge warn">نقص بالمخزن</span>`
-              : `<span class="badge ok">متوفر</span>`;
+        const lowW = Number(x.warehouse_qty || 0) <= 0;
+        const statusBadge = lowW
+          ? `<span class="badge warn">المخزن صفر</span>`
+          : `<span class="badge ok">متوفر بالمخزن</span>`;
         const total = Math.round((Number(x.branch_qty) + Number(x.warehouse_qty)) * 100) / 100;
         return `<tr>
           <td><b>${esc(x.sku)}</b></td>
