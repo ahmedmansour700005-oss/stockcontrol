@@ -529,15 +529,15 @@
       $("tabAudit").classList.toggle("hidden",!isAdmin);
       $("tabUsers").classList.toggle("hidden",!isAdmin);
       $("addItemBtn").classList.toggle("hidden", !canManageStock);
-      $("importCsvLabel").classList.toggle("hidden", !canManageStock);
-      $("catalogBtn").classList.toggle("hidden", !isAdmin);
+      $("importCsvLabel").classList.toggle("hidden", !isStockManager);
+      $("catalogBtn").classList.toggle("hidden", !isStockManager);
       $("usersTabBtn").classList.toggle("hidden", !isAdmin);
       renderKpis();
       renderItems();
       renderMovements();
       renderUsers();
       $("addCartelaBtn").classList.toggle("hidden", !canManageShowroom);
-      $("cartelaCatalogBtn").classList.toggle("hidden", !isAdmin);
+      $("cartelaCatalogBtn").classList.toggle("hidden", !isStockManager);
       $("auditTabBtn").classList.toggle("hidden", !isAdmin);
       renderShowroom();
       renderReturns();
