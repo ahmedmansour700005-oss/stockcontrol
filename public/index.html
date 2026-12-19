@@ -235,7 +235,7 @@
           <button type="button" class="success hidden" id="addCartelaBtn">+ إضافة كارتلة</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>الكود</th><th>الكارتلة</th><th>التصنيف</th><th>الصنف المرتبط</th><th>مكان العرض</th><th>الألوان</th><th>الحالة</th><th>إجراء</th></tr></thead>
+          <thead><tr><th>الكود</th><th>الكارتلة</th><th>التصنيف</th><th>الاسم المرجعي</th><th>مكان العرض</th><th>الألوان</th><th>الحالة</th><th>إجراء</th></tr></thead>
           <tbody id="cartelasBody"></tbody>
         </table></div>
         <h3>سجل الاستعارة والإرجاع</h3>
@@ -437,7 +437,7 @@
       if (!$("cartelasBody")) return;
       $("cartelasBody").innerHTML = state.cartelas.map(x => `<tr>
         <td>${esc(x.code)}</td><td>${esc(x.title)}</td><td>${esc(x.category)}</td>
-        <td>${esc(x.item_name || x.linked_sku || "—")}</td><td>${esc(x.stand_location || "—")}</td>
+        <td>${esc(x.title || "—")}</td><td>${esc(x.stand_location || "—")}</td>
         <td>${Number(x.colors_count || 0)}</td><td>${esc(x.status)}</td>
         <td>${x.status === "with_client" ? '<span class="badge warn">خارج المعرض</span>' : '<button type="button" class="secondary" data-loan="' + x.id + '">تسجيل استعارة</button>'}</td>
       </tr>`).join("") || '<tr><td colspan="8" class="muted">لا توجد كارتلات مسجلة بعد</td></tr>';
