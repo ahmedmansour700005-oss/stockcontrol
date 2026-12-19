@@ -459,7 +459,7 @@
 
     function renderWarehouse(){
       if(!$("warehouseLotsBody"))return;
-      $("whItem").innerHTML='<option value="">-- اختر الصنف --</option>'+state.items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.color||"")+'</option>').join("");
+      $("whItem").innerHTML='<option value="">-- اختر الصنف --</option>'+state.items.map(x=>{const cm=Math.round(Number(x.warehouse_qty||0)*100),bal=x.unit==="متر"?(Math.floor(cm/100)+"م "+cm%100+"سم"):(Number(x.warehouse_qty||0)+" "+(x.unit||""));return '<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.color||"")+' | الرصيد: '+esc(bal)+'</option>';}).join("");
       $("cartelaCatalogOptions").innerHTML=(state.catalog||[]).filter(c=>c.category==="كارتلات").map(c=>`<option value="${esc(c.name)}"></option>`).join("");
       $("warehouseCatalogOptions").innerHTML=(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("");
       $("whSales").innerHTML=state.salespeople.map(x=>'<option>'+esc(x)+'</option>').join("");
