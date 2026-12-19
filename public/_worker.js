@@ -310,7 +310,7 @@ export async function handleApiRequest(request, env) {
   const isSharedCatalogRead = request.method === "GET" && path === "/api/catalog";
   const isReturnsPath = path === "/api/returns" || path.startsWith("/api/returns/");
   const isStockPath = stockPaths.some(p => path === p || path.startsWith(p + "/"));
-  if (!isFullManager && isReturnsPath && user.role !== "warehouse" && !canUseReturns) return json({error:"هذا القسم غير متاح لحسابك"},403);
+  if (!isFullManager && isReturnsPath && !canUseReturns) return json({error:"هذا القسم غير متاح لحسابك"},403);
   if (!isFullManager && !isReturnsPath && !isSharedCatalogRead && isStockPath && user.role !== "warehouse") return json({error:"هذا القسم مخصص لمسؤولي المخزون"},403);
 
   if (request.method === "POST" && path === "/api/change-password") {
