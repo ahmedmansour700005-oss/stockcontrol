@@ -368,7 +368,7 @@
       const q = $("searchInput").value.trim().toLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
-      const isAdmin = ["admin","stock_manager"].includes(state.user?.role);
+      const isAdmin = state.user?.role==="admin" || state.user?.email==="ahmed.mansour.700005@gmail.com";
       const canManageStock = ["admin", "warehouse"].includes(state.user?.role);
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
@@ -449,7 +449,7 @@
         <td>${fmtDate(x.movement_date || x.created_at)}</td><td>${esc(x.permission_no || x.invoice_ref || "—")}</td><td>${esc(x.item_name)} (${esc(x.sku)})</td>
         <td>${x.qty} ${esc(x.unit)}</td><td>${esc(x.color || "—")}</td><td>${esc(x.salesperson || "—")}</td><td>${esc(x.reason)}</td><td>${conditions[x.condition] || esc(x.condition)}</td>
         <td>${labels[x.status] || esc(x.status)}</td><td>${esc(x.created_by_name)}</td>
-        <td>${state.user?.role === "admin" && x.status === "pending" ? '<button class="success" data-return-review="' + x.id + '" data-decision="approved_restock">موافقة</button> <button class="warn" data-return-review="' + x.id + '" data-decision="approved_damaged">اعتماد كتالف</button> <button class="danger" data-return-review="' + x.id + '" data-decision="rejected">رفض</button>' : (["admin","stock_manager","warehouse"].includes(state.user?.role) && x.status === "approved_restock" && !x.transferred_at ? '<button class="success" data-return-transfer="' + x.id + '">تحويل للمخزن</button>' : (x.transferred_at ? "تم التحويل بواسطة "+esc(x.transferred_by_name) : "—"))}</td>
+        <td>${state.user?.role === "admin" && x.status === "pending" ? '<button class="success" data-return-review="' + x.id + '" data-decision="approved_restock">موافقة</button> <button class="warn" data-return-review="' + x.id + '" data-decision="approved_damaged">اعتماد كتالف</button> <button class="danger" data-return-review="' + x.id + '" data-decision="rejected">رفض</button>' : (["admin","warehouse"].includes(state.user?.role) && x.status === "approved_restock" && !x.transferred_at ? '<button class="success" data-return-transfer="' + x.id + '">تحويل للمخزن</button>' : (x.transferred_at ? "تم التحويل بواسطة "+esc(x.transferred_by_name) : "—"))}</td>
       </tr>`).join("") || '<tr><td colspan="10" class="muted">لا توجد مرتجعات مسجلة</td></tr>';
     }
 
@@ -473,7 +473,7 @@
       const standSelect=$("standNo"),currentStand=standSelect.value;
       standSelect.innerHTML=Array.from({length:12},(_,i)=>{const n=i+1;return '<option value="'+n+'">'+n+' — '+esc(getStandType(n))+'</option>';}).join("");
       standSelect.value=currentStand||"1";
-      const isAdmin=["admin","stock_manager"].includes(state.user?.role);
+      const isAdmin=state.user?.role==="admin" || state.user?.email==="ahmed.mansour.700005@gmail.com";
       $("standConfigPanel").classList.toggle("hidden",!isAdmin);
       if(isAdmin)$("standTypeSettings").innerHTML=Array.from({length:11},(_,i)=>{const n=i+1,v=getStandType(n);return '<div><label>الستاند رقم '+n+'</label><select data-stand-type="'+n+'">'+["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن","استاند مجمع"].map(t=>'<option value="'+t+'" '+(t===v?'selected':'')+'>'+t+'</option>').join("")+'</select></div>';}).join("");
     }
@@ -499,13 +499,14 @@
       $("appView").classList.toggle("hidden", !loggedIn);
       if (!loggedIn) return;
       const isAdmin = state.user.role === "admin";
-      const isStockManager = isAdmin || state.user.role === "stock_manager";
+      const isStockManager = isAdmin || state.user.email === "ahmed.mansour.700005@gmail.com";
       const canManageStock = isStockManager || state.user.role === "warehouse";
-      const canManageShowroom = isStockManager || state.user.role === "showroom";
+      const isShowroomStaff = ["amir@stockcontrol.local","abdelrahman@stockcontrol.local"].includes(state.user.email);
+      const canManageShowroom = isStockManager || isShowroomStaff;
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
       document.querySelectorAll("[data-tab]").forEach(btn => {
         const tab=btn.dataset.tab;
-        const allowed=isStockManager || (["warehouse","returns"].includes(tab)&&state.user.role==="warehouse") || (tab==="stands"&&state.user.role==="showroom");
+        const allowed=isStockManager || (["warehouse","returns"].includes(tab)&&state.user.role==="warehouse") || (tab==="stands"&&isShowroomStaff);
         btn.classList.toggle("hidden",!allowed);
       });
       $("tabStock").classList.toggle("hidden",!canManageStock);
