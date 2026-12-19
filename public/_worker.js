@@ -134,6 +134,7 @@ export async function ensureSchema(db, env) {
     await db.prepare("CREATE TABLE IF NOT EXISTS cartela_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, cartela_id INTEGER NOT NULL, employee_name TEXT NOT NULL, borrowed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, due_at TEXT NOT NULL DEFAULT '', returned_at TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'borrowed' CHECK(status IN ('borrowed','returned')), notes TEXT NOT NULL DEFAULT '')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS returns (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, qty REAL NOT NULL, reason TEXT NOT NULL, condition TEXT NOT NULL CHECK(condition IN ('good','inspect','damaged')), status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved_restock','approved_damaged','rejected')), invoice_ref TEXT NOT NULL DEFAULT '', created_by_id INTEGER NOT NULL, created_by_name TEXT NOT NULL, reviewed_by_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT NOT NULL DEFAULT '')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id INTEGER, actor_name TEXT NOT NULL, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS stocktake_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,item_id INTEGER NOT NULL,system_qty REAL NOT NULL,counted_qty REAL NOT NULL,variance REAL NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_by_id INTEGER NOT NULL,created_by_name TEXT NOT NULL,reviewed_by_name TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT NOT NULL DEFAULT '')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS salespeople (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_lots (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, stock_type TEXT NOT NULL, permission_no TEXT NOT NULL, salesperson TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, created_by_id INTEGER NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_events (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, event_type TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, permission_no TEXT NOT NULL DEFAULT '', salesperson TEXT NOT NULL DEFAULT '', actor_id INTEGER NOT NULL, actor_name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -332,6 +333,57 @@ export async function handleApiRequest(request, env) {
     await db.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPassword(newPassword), user.id).run();
     await db.prepare("UPDATE user_security SET must_change_password=0 WHERE user_id=?").bind(user.id).run();
     return json({ ok: true });
+  }
+
+
+  if (request.method === "GET" && path === "/api/management/overview") {
+    if(!isFullManager)return json({error:"غير مصرح"},403);
+    const items=(await db.prepare("SELECT id,sku,name,branch_qty,warehouse_qty,min_branch_qty,min_warehouse_qty FROM items ORDER BY name").all()).results||[];
+    const pending=Number((await db.prepare("SELECT COUNT(*) n FROM returns WHERE status='pending'").first())?.n||0);
+    const stocktakes=Number((await db.prepare("SELECT COUNT(*) n FROM stocktake_sessions WHERE status='pending'").first())?.n||0);
+    const overdue=Number((await db.prepare("SELECT COUNT(*) n FROM cartela_loans WHERE status='borrowed' AND due_at<>'' AND due_at<date('now')").first())?.n||0);
+    const out=Number((await db.prepare("SELECT COALESCE(SUM(quantity),0) n FROM warehouse_cartela_loans WHERE status='out'").first())?.n||0);
+    const today=Number((await db.prepare("SELECT COUNT(*) n FROM movements WHERE date(created_at)=date('now')").first())?.n||0);
+    return json({totals:{items:items.length,branch:items.reduce((s,x)=>s+num(x.branch_qty),0),warehouse:items.reduce((s,x)=>s+num(x.warehouse_qty),0),outCartelas:out,movementsToday:today,pendingReturns:pending,pendingStocktakes:stocktakes,overdueCartelas:overdue},lowStock:items.filter(x=>num(x.branch_qty)<=num(x.min_branch_qty)||num(x.warehouse_qty)<=num(x.min_warehouse_qty))});
+  }
+  if (request.method === "GET" && path === "/api/stocktake") {
+    if(!isFullManager)return json({error:"الجرد متاح للإدارة فقط"},403);
+    const sessions=(await db.prepare("SELECT s.*,i.name item_name,i.sku FROM stocktake_sessions s JOIN items i ON i.id=s.item_id ORDER BY s.id DESC LIMIT 300").all()).results||[];
+    return json({sessions});
+  }
+  if (request.method === "POST" && path === "/api/stocktake") {
+    if(!isFullManager)return json({error:"الجرد متاح للإدارة فقط"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.item_id||0),count=num(b.counted_qty,NaN),reason=clean(b.reason,300),item=await db.prepare("SELECT * FROM items WHERE id=?").bind(id).first();
+    if(!item||!Number.isFinite(count)||count<0||!reason)return json({error:"أكمل الصنف والرصيد الفعلي وسبب الجرد"},400);
+    const system=num(item.warehouse_qty),variance=Number((count-system).toFixed(2));
+    const r=await db.prepare("INSERT INTO stocktake_sessions(item_id,system_qty,counted_qty,variance,reason,status,created_by_id,created_by_name) VALUES(?,?,?, ?,?,'pending',?,?)").bind(id,system,count,variance,reason,user.id,user.name).run();
+    const sid=Number(r.meta?.last_row_id||0);await audit("create","stocktake",sid,"جرد "+item.name+" — النظام "+system+" — الفعلي "+count+" — الفرق "+variance+" — "+reason);
+    return json({ok:true,id:sid,variance});
+  }
+  if (request.method === "POST" && path === "/api/stocktake/review") {
+    if(!isFullManager)return json({error:"اعتماد الجرد للإدارة فقط"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),decision=clean(b.decision,20),note=clean(b.note,300),s=await db.prepare("SELECT * FROM stocktake_sessions WHERE id=? AND status='pending'").bind(id).first();
+    if(!s||!["approve","reject"].includes(decision))return json({error:"طلب الجرد غير موجود أو القرار غير صحيح"},400);
+    if(decision==="approve"){
+      const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(s.item_id).first();if(!item)return json({error:"الصنف غير موجود"},404);
+      const before=num(item.warehouse_qty),after=num(s.counted_qty);
+      await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
+      await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'adjust_warehouse',?,?,?,?,?,?,?,?)").bind(item.id,Math.abs(after-before),item.branch_qty,item.branch_qty,before,after,"تسوية جرد #"+id+" — "+s.reason+" "+note,user.email,user.name).run();
+    }
+    await db.prepare("UPDATE stocktake_sessions SET status=?,reviewed_by_name=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(decision==="approve"?"approved":"rejected",user.name,id).run();
+    await audit(decision,"stocktake",id,"مراجعة جرد #"+id+" — "+note);return json({ok:true});
+  }
+  if (request.method === "GET" && path === "/api/reports/staff") {
+    if(!isFullManager)return json({error:"التقارير للإدارة فقط"},403);
+    const staff=(await db.prepare("SELECT actor_name name,COUNT(*) movements,SUM(CASE WHEN type IN ('in_warehouse','in_branch') THEN qty ELSE 0 END) inbound,SUM(CASE WHEN type IN ('sale_warehouse','sale_branch','transfer_to_branch','transfer_to_warehouse') THEN qty ELSE 0 END) outbound,MAX(created_at) last_activity FROM movements GROUP BY actor_name ORDER BY movements DESC").all()).results||[];
+    const sales=(await db.prepare("SELECT salesperson name,COUNT(*) issued,SUM(quantity) quantity,SUM(CASE WHEN status='out' THEN quantity ELSE 0 END) still_out FROM warehouse_cartela_loans GROUP BY salesperson").all()).results||[];
+    return json({staff,sales});
+  }
+  if (request.method === "GET" && path === "/api/backup") {
+    if(user.role!=="admin")return json({error:"النسخة الاحتياطية للأدمن فقط"},403);
+    const tables=["items","movements","returns","cartelas","cartela_loans","warehouse_lots","warehouse_events","warehouse_cartela_loans","showroom_stand_inventory","showroom_stand_types","fabric_catalog","salespeople","users","user_security","audit_logs","stocktake_sessions"],data={app:"StockControl",created_at:new Date().toISOString(),tables:{}};
+    for(const t of tables){const q=await db.prepare("SELECT * FROM "+t).all();data.tables[t]=q.results||[];}
+    await audit("backup","database",0,"إنشاء نسخة JSON");return json(data,200,{"content-disposition":'attachment; filename="stockcontrol-backup.json"'});
   }
 
   if (request.method === "GET" && path === "/api/dashboard") {
