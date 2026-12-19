@@ -166,7 +166,9 @@ export async function ensureSchema(db, env) {
       "ALTER TABLE showroom_stand_inventory ADD COLUMN status TEXT NOT NULL DEFAULT 'in_stand'",
       "ALTER TABLE showroom_stand_inventory ADD COLUMN borrowed_to TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE showroom_stand_inventory ADD COLUMN out_at TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE showroom_stand_inventory ADD COLUMN returned_at TEXT NOT NULL DEFAULT ''"
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN returned_at TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN due_at TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE showroom_stand_inventory ADD COLUMN overdue_notified_at TEXT NOT NULL DEFAULT ''"
     ]) { try { await db.prepare(q).run(); } catch {} }
     schemaReady = true;
   }
@@ -929,13 +931,13 @@ export async function handleApiRequest(request, env) {
   }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
     if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),sales=clean(b.salesperson,100),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
-    if(!row||row.status==="outside"||qty<=0||qty>Number(row.quantity)||!VALID_SALESPEOPLE.has(sales))return json({error:"حدد كارتلة موجودة بالستاند وكمية صحيحة واسم السيلز المستلم"},400);
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),sales=clean(b.salesperson,100),dueAt=clean(b.due_at,40),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
+    if(!row||row.status==="outside"||qty<=0||qty>Number(row.quantity)||!VALID_SALESPEOPLE.has(sales)||!dueAt||!Number.isFinite(Date.parse(dueAt))||Date.parse(dueAt)<=Date.now())return json({error:"حدد كارتلة موجودة وكمية واسم السيلز وموعد إرجاع مستقبلي صحيح"},400);
     if(qty===Number(row.quantity)){
-      await db.prepare("UPDATE showroom_stand_inventory SET status='outside',borrowed_to=?,out_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(sales,user.id,user.name,id).run();
+      await db.prepare("UPDATE showroom_stand_inventory SET status='outside',borrowed_to=?,out_at=CURRENT_TIMESTAMP,due_at=?,overdue_notified_at='',updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(sales,dueAt,user.id,user.name,id).run();
     } else {
       await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,user.id,user.name,id).run();
-      await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,position_no,status,borrowed_to,out_at) VALUES(?,?,?,?,?,?,?,?,'outside',?,CURRENT_TIMESTAMP)").bind(row.item_name,row.cartela_type,row.head_color,row.stand_no,qty,user.id,user.name,row.position_no,sales).run();
+      await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name,position_no,status,borrowed_to,out_at,due_at) VALUES(?,?,?,?,?,?,?,?,'outside',?,CURRENT_TIMESTAMP,?)").bind(row.item_name,row.cartela_type,row.head_color,row.stand_no,qty,user.id,user.name,row.position_no,sales,dueAt).run();
     }
     await audit("checkout","showroom_stand",id,row.item_name+" × "+qty+" — خرجت مع "+sales+" — من ستاند "+row.stand_no+" ترتيب "+row.position_no);
     return json({ok:true});
@@ -949,7 +951,7 @@ export async function handleApiRequest(request, env) {
       await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity+?,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.quantity,user.id,user.name,existing.id).run();
       await db.prepare("DELETE FROM showroom_stand_inventory WHERE id=?").bind(id).run();
     } else {
-      await db.prepare("UPDATE showroom_stand_inventory SET status='in_stand',borrowed_to='',returned_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.name,id).run();
+      await db.prepare("UPDATE showroom_stand_inventory SET status='in_stand',borrowed_to='',returned_at=CURRENT_TIMESTAMP,due_at='',overdue_notified_at='',updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.name,id).run();
     }
     await audit("return","showroom_stand",id,row.item_name+" × "+row.quantity+" — رجعت إلى ستاند "+row.stand_no+" ترتيب "+row.position_no+" بعد خروجها مع "+row.borrowed_to);
     return json({ok:true,stand_no:Number(row.stand_no),position_no:Number(row.position_no)});
