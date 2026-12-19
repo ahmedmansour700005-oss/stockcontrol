@@ -368,7 +368,7 @@
       const q = $("searchInput").value.trim().toLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
-      const isAdmin = state.user?.role==="admin" || state.user?.email==="ahmed.mansour.700005@gmail.com";
+      const isAdmin=["admin","stock_manager"].includes(state.user?.role);
       const canManageStock = ["admin", "warehouse"].includes(state.user?.role);
       const rows = (state.items || []).filter(x => {
         if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
@@ -473,7 +473,7 @@
       const standSelect=$("standNo"),currentStand=standSelect.value;
       standSelect.innerHTML=Array.from({length:12},(_,i)=>{const n=i+1;return '<option value="'+n+'">'+n+' — '+esc(getStandType(n))+'</option>';}).join("");
       standSelect.value=currentStand||"1";
-      const isAdmin=state.user?.role==="admin" || state.user?.email==="ahmed.mansour.700005@gmail.com";
+      const isAdmin=["admin","stock_manager"].includes(state.user?.role);
       $("standConfigPanel").classList.toggle("hidden",!isAdmin);
       if(isAdmin)$("standTypeSettings").innerHTML=Array.from({length:11},(_,i)=>{const n=i+1,v=getStandType(n);return '<div><label>الستاند رقم '+n+'</label><select data-stand-type="'+n+'">'+["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن","استاند مجمع"].map(t=>'<option value="'+t+'" '+(t===v?'selected':'')+'>'+t+'</option>').join("")+'</select></div>';}).join("");
     }
@@ -499,9 +499,9 @@
       $("appView").classList.toggle("hidden", !loggedIn);
       if (!loggedIn) return;
       const isAdmin = state.user.role === "admin";
-      const isStockManager = isAdmin || state.user.email === "ahmed.mansour.700005@gmail.com";
+      const isStockManager = ["admin","stock_manager"].includes(state.user.role);
       const canManageStock = isStockManager || state.user.role === "warehouse";
-      const isShowroomStaff = ["amir@stockcontrol.local","abdelrahman@stockcontrol.local"].includes(state.user.email);
+      const isShowroomStaff = state.user.role === "showroom";
       const canManageShowroom = isStockManager || isShowroomStaff;
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
       document.querySelectorAll("[data-tab]").forEach(btn => {
