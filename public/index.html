@@ -604,7 +604,7 @@
       $("itemModalForm").onsubmit = async e => {
         e.preventDefault();
         try {
-          await api("/api/items/save", {
+          const saveResult = await api("/api/items/save", {
             id: item?.id || 0,
             sku: $("mSku").value,
             name: $("mName").value,
@@ -621,7 +621,7 @@
             notes: $("mNotes").value
           });
           closeModal();
-          notify(item ? "تم تحديث الصنف" : "تمت إضافة الصنف");
+          notify(saveResult.merged ? "الصنف موجود بالفعل وتمت إضافة الكمية على رصيده" : (item ? "تم تحديث الصنف" : "تمت إضافة الصنف"));
           await loadDashboard();
         } catch (err) { notify(err.message); }
       };
