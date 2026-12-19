@@ -13,7 +13,7 @@ const VALID_TYPES = new Set([
   "adjust_warehouse"
 ]);
 
-const VALID_ROLES = new Set(["admin", "branch", "warehouse"]);
+const VALID_ROLES = new Set(["admin", "branch", "warehouse", "showroom", "stock_manager"]);
 const VALID_SALESPEOPLE = new Set(["عبدالرحمن", "عبدالله", "طارق", "إبراهيم", "محمد", "أحمد"]);
 
 const clean = (v, max = 300) => String(v ?? "").trim().slice(0, max);
@@ -100,8 +100,8 @@ export async function ensureSchema(db, env) {
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','branch','warehouse')), password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
-    await db.prepare("CREATE TABLE IF NOT EXISTS user_security (user_id INTEGER PRIMARY KEY, must_change_password INTEGER NOT NULL DEFAULT 0)").run();
-    const initialWarehouseUsers = [
+    await db.prepare("CREATE TABLE IF NOT EXISTS user_security (user_id INTEGER PRIMARY KEY, must_change_password INTEGER NOT NULL DEFAULT 0, assigned_role TEXT NOT NULL DEFAULT '')").run();
+    try { await db.prepare("ALTER TABLE user_security ADD COLUMN assigned_role TEXT NOT NULL DEFAULT ''").run(); } catch {}\n    const initialWarehouseUsers = [
       ["abdelrahman@stockcontrol.local","عبدالرحمن","sc2:pbkdf2-sha256:100000:6f72ae4b86e0dea0928f8a3141381cae:656ef0fef0568a2ffd3a358506252783870ba8bb0104caf1a992df8e3b469d80"],
       ["amir@stockcontrol.local","أمير","sc2:pbkdf2-sha256:100000:c3168a0ba4d856a6c4906157dccc2d89:bccc5a5c919c1920db5d0ff56b67e064a6e6475f6c2e7fed7bfd353fda61c0b4"],
       ["mahmoud@stockcontrol.local","محمود","sc2:pbkdf2-sha256:100000:de3c23e212baadf9af5c01f94bc7139d:673336f7cbe0627d6d7a91aa5e9ad53afb346bd17f1aac95b5f8e284a488f542"],
@@ -181,7 +181,7 @@ async function getSessionUser(request, db) {
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const row = await db.prepare(
-    "SELECT u.id, u.email, u.name, u.role, (SELECT must_change_password FROM user_security WHERE user_id=u.id) AS must_change_password, u.active, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?"
+    "SELECT u.id, u.email, u.name, COALESCE(NULLIF(us.assigned_role, ''),u.role) AS role, us.must_change_password, u.active, s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_security us ON us.user_id=u.id WHERE s.token_hash=?"
   ).bind(tokenHash).first();
   if (!row || !row.active || Number(row.expires_at) < Date.now()) {
     if (row) await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(tokenHash).run();
@@ -330,8 +330,8 @@ export async function handleApiRequest(request, env) {
     const movements = (await db.prepare(
       "SELECT m.*, i.name AS item_name, i.sku AS item_sku, i.unit AS item_unit FROM movements m LEFT JOIN items i ON i.id=m.item_id ORDER BY m.id DESC LIMIT 120"
     ).all()).results || [];
-    const users = user.role === "admin"
-      ? (await db.prepare("SELECT id, email, name, role, active, created_at FROM users ORDER BY id ASC").all()).results || []
+    const users = isFullManager
+      ? (await db.prepare("SELECT u.id,u.email,u.name,COALESCE(NULLIF(us.assigned_role, ''),u.role) AS role,u.active,u.created_at FROM users u LEFT JOIN user_security us ON us.user_id=u.id ORDER BY u.id ASC").all()).results || []
       : [];
     const summary = {
       totalItems: items.length,
@@ -863,7 +863,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/users/save") {
-    if (user.role !== "admin") return json({ error: "الأدمن فقط يدير الحسابات" }, 403);
+    if (!isFullManager) return json({ error: "إدارة الحسابات متاحة للأدمن ومدير الاستوك فقط" }, 403);
     const body = await request.json().catch(() => ({}));
     const username = clean(body.username || body.email, 80).toLowerCase();
     const email = (username.includes("@") ? username : username + "@stockcontrol.local").toLowerCase();
@@ -876,22 +876,23 @@ export async function handleApiRequest(request, env) {
     const existing = await db.prepare("SELECT id FROM users WHERE lower(email)=?").bind(email).first();
     if (existing) {
       if (password && password.length < 6) return json({ error: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" }, 400);
-      if (password) {
-        await db.prepare("UPDATE users SET name=?, role=?, active=?, password_hash=? WHERE id=?")
-          .bind(name, role, active, await hashPassword(password), existing.id).run();
-        await db.prepare("INSERT INTO user_security(user_id,must_change_password) VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET must_change_password=1").bind(existing.id).run();
-      } else {
-        await db.prepare("UPDATE users SET name=?, role=?, active=? WHERE id=?")
-          .bind(name, role, active, existing.id).run();
-      }
+      const passwordHash = password ? await hashPassword(password) : "";
+      const baseRole = ["admin","branch","warehouse"].includes(role) ? role : "warehouse";
+      await db.prepare("UPDATE users SET name=?, role=?, active=?, password_hash=CASE WHEN ?<>'' THEN ? ELSE password_hash END WHERE id=?")
+        .bind(name, baseRole, active, passwordHash, passwordHash, existing.id).run();
+      await db.prepare("INSERT INTO user_security(user_id,must_change_password,assigned_role) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET must_change_password=CASE WHEN excluded.must_change_password=1 THEN 1 ELSE user_security.must_change_password END, assigned_role=excluded.assigned_role")
+        .bind(existing.id, password ? 1 : 0, role).run();
+      if (password || !active) await db.prepare("DELETE FROM sessions WHERE user_id=?").bind(existing.id).run();
+      await audit("update","user",existing.id,"تحديث حساب "+email+" — الدور: "+role+" — "+(active?"نشط":"موقوف")+(password?" — إعادة تعيين كلمة المرور":""));
       return json({ ok: true, id: Number(existing.id) });
     }
-
     if (password.length < 6) return json({ error: "كلمة المرور للحساب الجديد يجب أن تكون 6 أحرف على الأقل" }, 400);
+    const baseRole = ["admin","branch","warehouse"].includes(role) ? role : "warehouse";
     const res = await db.prepare("INSERT INTO users(email, name, role, password_hash, active) VALUES(?,?,?,?,?)")
-      .bind(email, name, role, await hashPassword(password), active).run();
+      .bind(email, name, baseRole, await hashPassword(password), active).run();
     const newUserId = Number(res.meta?.last_row_id || 0);
-    if (newUserId) await db.prepare("INSERT INTO user_security(user_id,must_change_password) VALUES(?,1)").bind(newUserId).run();
+    if (newUserId) await db.prepare("INSERT INTO user_security(user_id,must_change_password,assigned_role) VALUES(?,1,?)").bind(newUserId,role).run();
+    await audit("create","user",newUserId,"إنشاء حساب "+email+" — الدور: "+role);
     return json({ ok: true, id: newUserId });
   }
 
