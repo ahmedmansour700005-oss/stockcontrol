@@ -399,8 +399,7 @@ export async function handleApiRequest(request, env) {
       branchTotalQty: num(items.reduce((s, x) => s + num(x.branch_qty, 0), 0)),
       warehouseTotalQty: num(items.reduce((s, x) => s + num(x.warehouse_qty, 0), 0)),
       lowBranchCount: items.filter(x => num(x.branch_qty, 0) <= num(x.min_branch_qty, 0)).length,
-      lowWarehouseCount: items.filter(x => num(x.warehouse_qty, 0) <= num(x.min_warehouse_qty, 0)).length,
-      stockCostValue: num(items.reduce((s, x) => s + (num(x.branch_qty, 0) + num(x.warehouse_qty, 0)) * num(x.cost_price, 0), 0))
+      lowWarehouseCount: items.filter(x => num(x.warehouse_qty, 0) <= num(x.min_warehouse_qty, 0)).length
     };
     if (user.role === "showroom") return json({user, summary:{totalCartelas:0}, items:[], movements:[], users:[]});
     return json({ user, summary, items, movements, users });
