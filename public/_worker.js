@@ -140,6 +140,8 @@ export async function ensureSchema(db, env) {
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_events (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, event_type TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, permission_no TEXT NOT NULL DEFAULT '', salesperson TEXT NOT NULL DEFAULT '', actor_id INTEGER NOT NULL, actor_name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_cartela_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, quantity INTEGER NOT NULL, salesperson TEXT NOT NULL, permission_no TEXT NOT NULL DEFAULT '', issued_by_id INTEGER NOT NULL, issued_by_name TEXT NOT NULL, issued_date TEXT NOT NULL, returned_by_id INTEGER NOT NULL DEFAULT 0, returned_by_name TEXT NOT NULL DEFAULT '', returned_date TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'out')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, item_name TEXT NOT NULL, cartela_type TEXT NOT NULL, head_color TEXT NOT NULL, stand_no INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 1, updated_by_id INTEGER NOT NULL, updated_by_name TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS showroom_push_subscriptions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,endpoint TEXT NOT NULL UNIQUE,p256dh TEXT NOT NULL,auth TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS showroom_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,stand_item_id INTEGER NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT NOT NULL DEFAULT '',resolved_at TEXT NOT NULL DEFAULT '',UNIQUE(user_id,stand_item_id))").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_types (stand_no INTEGER PRIMARY KEY, stand_type TEXT NOT NULL DEFAULT 'تنجيد', updated_by_name TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     for (const [n,t] of [[1,"ستاير خفيف"],[2,"ستاير تقيل"],[3,"حرير"],[4,"حرير"],[5,"تنجيد"],[6,"تنجيد"],[7,"تنجيد"],[8,"تنجيد"],[9,"تنجيد"],[10,"تنجيد"],[11,"كوشن"],[12,"استاند مجمع"]]) await db.prepare("INSERT OR IGNORE INTO showroom_stand_types(stand_no,stand_type) VALUES(?,?)").bind(n,t).run();
     for (const n of ['عبدالرحمن','عبدالله','طارق','إبراهيم','محمد','أحمد']) await db.prepare("INSERT OR IGNORE INTO salespeople(name) VALUES(?)").bind(n).run();
@@ -906,6 +908,22 @@ export async function handleApiRequest(request, env) {
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'return_transfer',?,?,?,?,?,?,?)").bind(lotId,item.id,num(ret.qty),ret.permission_no||("RETURN-"+id),ret.salesperson||"",user.id,user.name,"تحويل مرتجع #"+id,ret.movement_date||"").run();
     await db.prepare("UPDATE returns SET transferred_at=CURRENT_TIMESTAMP,transferred_by_name=? WHERE id=?").bind(user.name,id).run();return json({ok:true});
   }
+  if (path === "/api/showroom/notifications" || path === "/api/showroom/push-subscription") {
+    if (!["showroom","showroom_returns"].includes(user.role)) return json({error:"إشعارات الاستعارات مخصصة لمسؤولي الشو روم والأستاندات فقط"},403);
+    if (request.method === "GET" && path === "/api/showroom/notifications") {
+      const rows=(await db.prepare("SELECT * FROM showroom_notifications WHERE user_id=? AND resolved_at='' ORDER BY created_at DESC LIMIT 50").bind(user.id).all()).results||[];
+      return json({notifications:rows});
+    }
+    if (request.method === "POST" && path === "/api/showroom/push-subscription") {
+      const b=await request.json().catch(()=>({})),sub=b.subscription||{};
+      const endpoint=clean(sub.endpoint,2000),p256dh=clean(sub.keys?.p256dh,200),auth=clean(sub.keys?.auth,200);
+      if(!endpoint.startsWith("https://")||!p256dh||!auth)return json({error:"بيانات اشتراك الإشعارات غير مكتملة"},400);
+      await db.prepare("INSERT INTO showroom_push_subscriptions(user_id,endpoint,p256dh,auth) VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth").bind(user.id,endpoint,p256dh,auth).run();
+      return json({ok:true});
+    }
+    return json({error:"طريقة الطلب غير مدعومة"},405);
+  }
+
   if (request.method === "GET" && path === "/api/showroom/stands") {
     const items=(await db.prepare("SELECT * FROM showroom_stand_inventory ORDER BY stand_no,position_no,id").all()).results||[];
     const standTypes=(await db.prepare("SELECT stand_no,stand_type FROM showroom_stand_types ORDER BY stand_no").all()).results||[];
@@ -953,6 +971,7 @@ export async function handleApiRequest(request, env) {
     } else {
       await db.prepare("UPDATE showroom_stand_inventory SET status='in_stand',borrowed_to='',returned_at=CURRENT_TIMESTAMP,due_at='',overdue_notified_at='',updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id,user.name,id).run();
     }
+    await db.prepare("UPDATE showroom_notifications SET resolved_at=CURRENT_TIMESTAMP WHERE stand_item_id=? AND resolved_at=''").bind(id).run();
     await audit("return","showroom_stand",id,row.item_name+" × "+row.quantity+" — رجعت إلى ستاند "+row.stand_no+" ترتيب "+row.position_no+" بعد خروجها مع "+row.borrowed_to);
     return json({ok:true,stand_no:Number(row.stand_no),position_no:Number(row.position_no)});
   }
@@ -1064,5 +1083,66 @@ export default {
       console.error("StockControl request failed", url.pathname, error?.stack || error);
       return json({error:"حدث خطأ غير متوقع"},500);
     }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(processShowroomOverdue(env));
   }
 };
+
+async function processShowroomOverdue(env) {
+  const db=env?.DB;
+  if(!db)return;
+  await ensureSchema(db,env);
+  const due=(await db.prepare("SELECT id,item_name,quantity,borrowed_to,stand_no,due_at FROM showroom_stand_inventory WHERE status='outside' AND due_at<>'' AND overdue_notified_at='' AND datetime(due_at)<=datetime('now')").all()).results||[];
+  if(!due.length)return;
+  const recipients=(await db.prepare("SELECT u.id,u.name FROM users u JOIN user_security s ON s.user_id=u.id WHERE u.active=1 AND s.assigned_role IN ('showroom','showroom_returns')").all()).results||[];
+  for(const item of due){
+    const changed=await db.prepare("UPDATE showroom_stand_inventory SET overdue_notified_at=CURRENT_TIMESTAMP WHERE id=? AND status='outside' AND overdue_notified_at=''").bind(item.id).run();
+    if(Number(changed.meta?.changes||0)!==1)continue;
+    for(const recipient of recipients){
+      const title="كارتلة متأخرة عن موعد الإرجاع";
+      const body=item.item_name+" × "+item.quantity+" — مع "+item.borrowed_to+" — ستاند "+item.stand_no+" — كان موعد الإرجاع "+item.due_at;
+      await db.prepare("INSERT OR IGNORE INTO showroom_notifications(user_id,stand_item_id,title,body) VALUES(?,?,?,?)").bind(recipient.id,item.id,title,body).run();
+      const subs=(await db.prepare("SELECT endpoint,p256dh,auth FROM showroom_push_subscriptions WHERE user_id=?").bind(recipient.id).all()).results||[];
+      for(const sub of subs){
+        try { await sendWebPush(sub,{title,body,url:"/"} ,env); }
+        catch(err){
+          console.error("Showroom push failed",err?.message||err);
+          if(err?.status===404||err?.status===410)await db.prepare("DELETE FROM showroom_push_subscriptions WHERE endpoint=?").bind(sub.endpoint).run();
+        }
+      }
+    }
+  }
+}
+
+async function sendWebPush(subscription,payload,env) {
+  if(!env?.VAPID_PRIVATE_JWK) return;
+  const enc=new TextEncoder(), b64u=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
+  const toB64u=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const concat=(...parts)=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let o=0;for(const p of parts){out.set(p,o);o+=p.length;}return out;};
+  const hkdf=async(ikm,salt,info,len)=>{const key=await crypto.subtle.importKey("raw",ikm,"HKDF",false,["deriveBits"]);return new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt,info},key,len*8));};
+  const clientKey=b64u(subscription.p256dh),auth=b64u(subscription.auth);
+  const clientPub=await crypto.subtle.importKey("raw",clientKey,{name:"ECDH",namedCurve:"P-256"},false,[]);
+  const serverPair=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+  const serverPub=new Uint8Array(await crypto.subtle.exportKey("raw",serverPair.publicKey));
+  const shared=new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH",public:clientPub},serverPair.privateKey,256));
+  const ikm=await hkdf(shared,auth,concat(enc.encode("WebPush: info\0"),clientKey,serverPub),32);
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const cek=await hkdf(ikm,salt,enc.encode("Content-Encoding: aes128gcm\0"),16);
+  const nonce=await hkdf(ikm,salt,enc.encode("Content-Encoding: nonce\0"),12);
+  const plain=concat(enc.encode(JSON.stringify(payload)),new Uint8Array([2]));
+  const aes=await crypto.subtle.importKey("raw",cek,{name:"AES-GCM"},false,["encrypt"]);
+  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce},aes,plain));
+  const header=new Uint8Array(21+serverPub.length);header.set(salt,0);new DataView(header.buffer).setUint32(16,4096);header[20]=serverPub.length;header.set(serverPub,21);
+  const body=concat(header,cipher);
+  const jwk=JSON.parse(env.VAPID_PRIVATE_JWK);
+  const signingKey=await crypto.subtle.importKey("jwk",jwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const aud=new URL(subscription.endpoint).origin;
+  const encPart=o=>toB64u(enc.encode(JSON.stringify(o)));
+  const unsigned=encPart({typ:"JWT",alg:"ES256"})+"."+encPart({aud,exp:Math.floor(Date.now()/1000)+43200,sub:"mailto:admin@stockcontrol.local"});
+  const sig=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},signingKey,enc.encode(unsigned));
+  const jwt=unsigned+"."+toB64u(sig);
+  const publicKey=env.VAPID_PUBLIC_KEY;
+  const response=await fetch(subscription.endpoint,{method:"POST",headers:{Authorization:"vapid t="+jwt+", k="+publicKey,"Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream","TTL":"86400"},body});
+  if(!response.ok){const e=new Error("Push endpoint returned "+response.status);e.status=response.status;throw e;}
+}
