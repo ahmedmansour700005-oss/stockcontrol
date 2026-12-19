@@ -14,4 +14,5 @@
       "database_id": "0edb306a-0ae2-4aef-9082-61b530f17271"
     }
   ]
+  "triggers": { "crons": ["*/5 * * * *"] }
 }
