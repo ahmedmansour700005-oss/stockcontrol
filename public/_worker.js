@@ -344,7 +344,7 @@ export async function handleApiRequest(request, env) {
     const overdue=Number((await db.prepare("SELECT COUNT(*) n FROM cartela_loans WHERE status='borrowed' AND due_at<>'' AND due_at<date('now')").first())?.n||0);
     const out=Number((await db.prepare("SELECT COALESCE(SUM(quantity),0) n FROM warehouse_cartela_loans WHERE status='out'").first())?.n||0);
     const today=Number((await db.prepare("SELECT COUNT(*) n FROM movements WHERE date(created_at)=date('now')").first())?.n||0);
-    return json({totals:{items:items.length,branch:items.reduce((s,x)=>s+num(x.branch_qty),0),warehouse:items.reduce((s,x)=>s+num(x.warehouse_qty),0),outCartelas:out,movementsToday:today,pendingReturns:pending,pendingStocktakes:stocktakes,overdueCartelas:overdue},lowStock:items.filter(x=>num(x.branch_qty)<=num(x.min_branch_qty)||num(x.warehouse_qty)<=num(x.min_warehouse_qty))});
+    return json({totals:{items:items.length,branch:items.reduce((s,x)=>s+num(x.branch_qty),0),warehouse:items.reduce((s,x)=>s+num(x.warehouse_qty),0),outCartelas:out,movementsToday:today,pendingReturns:pending,pendingStocktakes:stocktakes,overdueCartelas:overdue},lowStock:items.filter(x=>num(x.warehouse_qty)<=0)});
   }
   if (request.method === "GET" && path === "/api/stocktake") {
     if(!isFullManager)return json({error:"الجرد متاح للإدارة فقط"},403);
@@ -398,7 +398,6 @@ export async function handleApiRequest(request, env) {
       totalItems: items.length,
       branchTotalQty: num(items.reduce((s, x) => s + num(x.branch_qty, 0), 0)),
       warehouseTotalQty: num(items.reduce((s, x) => s + num(x.warehouse_qty, 0), 0)),
-      lowBranchCount: items.filter(x => num(x.branch_qty, 0) <= num(x.min_branch_qty, 0)).length,
       lowWarehouseCount: items.filter(x => num(x.warehouse_qty, 0) <= num(x.min_warehouse_qty, 0)).length
     };
     if (user.role === "showroom") return json({user, summary:{totalCartelas:0}, items:[], movements:[], users:[]});
