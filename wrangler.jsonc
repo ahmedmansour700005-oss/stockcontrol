@@ -14,6 +14,6 @@
       "database_id": "0edb306a-0ae2-4aef-9082-61b530f17271"
     }
   ],
-  "vars": { "VAPID_PUBLIC_KEY": "BAEHyxL_wuXkNusHezGKCi2HPmz4xLLReAoW6Ggdz7BlZRLO8y7CY_YM" },
+  "vars": { "VAPID_PUBLIC_KEY": "BAEHyxL_wuXkNusHezGKCi2HPmz4xLLReAoW6Ggdz7BlZRLO8y7CYtdaS3Pf0CrOj0UlXN0ptu13aW7pIOJY_YM" },
   "triggers": { "crons": ["*/5 * * * *"] }
 }
