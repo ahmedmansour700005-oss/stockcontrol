@@ -251,9 +251,11 @@
         <h3>دخول وصرف وقص المخزون</h3><div class="form-grid">
         <div style="grid-column:1/-1"><label>ابحث باسم الصنف من الكتالوج</label><input id="whCatalogSearch" list="warehouseCatalogOptions" placeholder="اكتب اسم القماش أو الكارتلة"><datalist id="warehouseCatalogOptions"></datalist></div><div><label>الصنف المسجل بالمخزون</label><select id="whItem"></select></div>
         <div><label>النوع</label><select id="whType"><option value="commercial_cartela">كارتلات تجاري</option><option value="consumer_cartela">كارتلات استهلاكي</option><option value="fabric_roll">توب قماش</option><option value="cut_return">تقطيع راجع</option></select></div>
-        <div><label>رقم الإذن</label><input id="whPermit"></div><div><label>السيلز</label><select id="whSales"></select></div>
-        <div><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div><label>طول التوب — متر</label><input id="whLengthM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمترات</label><input id="whLengthCm" type="number" min="0" max="99" step="1" value="0"></div><div><label>تاريخ الحركة</label><input id="whDate" type="date"></div>
-        <div><button id="whInbound" type="button" class="success">تسجيل دخول</button></div></div>
+        <div><label>نوع العملية</label><select id="whAction"><option value="inbound">إضافة كمية للمخزون</option><option value="cut">قص وصرف من الرصيد</option></select></div>
+        <div><label>الرصيد الحالي للصنف</label><div id="whCurrentBalance" class="kpi" style="padding:10px">اختر الصنف لعرض الرصيد</div></div>
+        <div><label>رقم الإذن</label><input id="whPermit" required></div><div><label>السيلز</label><select id="whSales"></select></div>
+        <div id="whQtyWrap"><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div id="whLengthMWrap"><label>المتر</label><input id="whLengthM" type="number" min="0" step="1" value="0"></div><div id="whLengthCmWrap"><label>السنتيمتر (0–99)</label><input id="whLengthCm" type="number" min="0" max="99" step="1" value="0"></div><div><label>تاريخ الحركة</label><input id="whDate" type="date"></div>
+        <div><button id="whInbound" type="button" class="success">تسجيل العملية</button></div></div>
         <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th><th>إجراء</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
       </section>
       <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 12 استاند</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
@@ -461,6 +463,7 @@
       $("cartelaCatalogOptions").innerHTML=(state.catalog||[]).filter(c=>c.category==="كارتلات").map(c=>`<option value="${esc(c.name)}"></option>`).join("");
       $("warehouseCatalogOptions").innerHTML=(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("");
       $("whSales").innerHTML=state.salespeople.map(x=>'<option>'+esc(x)+'</option>').join("");
+      updateWarehouseEntry();
       const labels={commercial_cartela:"كارتلات تجاري",consumer_cartela:"كارتلات استهلاكي",fabric_roll:"توب قماش",cut_return:"تقطيع راجع"};
       $("warehouseLotsBody").innerHTML=state.lots.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+labels[x.stock_type]+'</td><td>'+esc(x.permission_no)+'</td><td>'+esc(x.salesperson)+'</td><td>'+esc(x.movement_date||x.created_at||"—")+'</td><td>'+(x.stock_type==="fabric_roll"?(Math.floor(x.length_cm/100)+" م "+x.length_cm%100+" سم"):x.quantity)+'</td><td><button data-lot="'+x.id+'">'+(x.stock_type==="fabric_roll"?"قص توب":"صرف")+'</button></td></tr>').join("")||'<tr><td colspan="7">لا توجد أرصدة مسجلة</td></tr>';
       const eventLabels={inbound:"دخول",outbound:"صرف",cut:"قص توب",return_transfer:"تحويل مرتجع"};
@@ -671,13 +674,48 @@
       $("catalogCancel").onclick=closeModal;
       $("catalogImportForm").onsubmit=async ev=>{ev.preventDefault();const file=$("catalogFile").files[0];if(!file)return;try{if(!window.XLSX)throw new Error("مكتبة قراءة Excel لم تحمل، حدّث الصفحة وحاول مرة أخرى");const bytes=await file.arrayBuffer();const wb=XLSX.read(bytes,{type:"array"});const sheet=wb.Sheets[wb.SheetNames[0]];const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:""});if(!matrix.length)throw new Error("الملف فارغ");const first=matrix[0].map(v=>String(v).trim().toLowerCase());const nameIndex=first.findIndex(v=>["name","اسم القماش","اسم الصنف","اسم الكارتلة","اسم الكارتلات","الاسم","القماش","الكارتلة","fabric","fabric name","item name","product name","cartela","cartela name","اسم المنتج","الخامة"].includes(v));const rows=matrix.slice(nameIndex>=0?1:0).map(row=>String(row[nameIndex>=0?nameIndex:0]||"").trim()).filter(Boolean);if(!rows.length)throw new Error("لم أجد أسماء في العمود الأول أو عمود الاسم");const result=await api("/api/catalog/import",{category:(kind==="cartela"?"كارتلات":$("catalogCategory").value),rows});closeModal();notify("تم استيراد "+result.created+" اسم، وتخطي "+result.skipped+" مكرر أو فارغ");await loadDashboard();}catch(err){notify(err.message);} };
     }
-    $("whInbound").onclick=async()=>{try{await api("/api/warehouse/inbound",{item_id:Number($("whItem").value||0),item_name:$("whCatalogSearch").value.trim(),stock_type:$("whType").value,permission_no:$("whPermit").value,salesperson:$("whSales").value,movement_date:$("whDate").value,quantity:Number($("whQty").value||0),length_cm:(Number($("whLengthM").value||0)*100+Number($("whLengthCm").value||0))});notify("تم تسجيل دخول المخزون");await loadDashboard();}catch(e){notify(e.message);}};
+    function updateWarehouseEntry(){
+      const item=state.items.find(x=>x.id===Number($("whItem").value||0));
+      const isFabric=$("whType").value==="fabric_roll";
+      const action=$("whAction").value;
+      $("whQtyWrap").classList.toggle("hidden",isFabric);
+      $("whLengthMWrap").classList.toggle("hidden",!isFabric);
+      $("whLengthCmWrap").classList.toggle("hidden",!isFabric);
+      $("whAction").querySelector('option[value="cut"]').disabled=!isFabric;
+      if(!isFabric&&action==="cut")$("whAction").value="inbound";
+      $("whInbound").textContent=action==="cut"?"تأكيد القص والخصم":"تسجيل الدخول وإضافة الرصيد";
+      if(item){
+        const q=Math.round(Number(item.warehouse_qty||0)*100);
+        $("whCurrentBalance").textContent=isFabric?Math.floor(q/100)+" متر و "+q%100+" سم":Number(item.warehouse_qty||0)+" "+(item.unit||"وحدة");
+      }else $("whCurrentBalance").textContent="اختر الصنف لعرض الرصيد";
+    }
+    $("whInbound").onclick=async()=>{
+      try{
+        const itemId=Number($("whItem").value||0),type=$("whType").value,isFabric=type==="fabric_roll",action=$("whAction").value;
+        const lengthCm=Number($("whLengthM").value||0)*100+Number($("whLengthCm").value||0);
+        if(!itemId)throw new Error("اختار الصنف المسجل بالمخزون أولًا");
+        if(isFabric&&(!Number.isInteger(lengthCm)||lengthCm<=0||Number($("whLengthCm").value||0)>99))throw new Error("أدخل طولًا صحيحًا بالمتر والسنتيمتر");
+        const payload={item_id:itemId,stock_type:type,permission_no:$("whPermit").value,salesperson:$("whSales").value,movement_date:$("whDate").value,quantity:Number($("whQty").value||0),length_cm:lengthCm};
+        if(action==="cut"&&isFabric){
+          await api("/api/warehouse/cut-item",payload);
+          notify("تم القص وخصم الطول من إجمالي رصيد الصنف");
+        }else{
+          await api("/api/warehouse/inbound",payload);
+          notify("تمت إضافة الكمية إلى رصيد الصنف");
+        }
+        $("whLengthM").value="0";$("whLengthCm").value="0";$("whQty").value="";
+        await loadDashboard();updateWarehouseEntry();
+      }catch(e){notify(e.message);}
+    };
     $("standSave").onclick=async()=>{try{await api("/api/showroom/stands/save",{item_name:$("standName").value,cartela_type:$("standType").value,head_color:$("standHead").value,stand_no:Number($("standNo").value),quantity:Number($("standQty").value)});notify("تمت إضافة الكارتلة للستاند بدون إذن");await loadDashboard();}catch(e){notify(e.message);}};
     $("saveStandTypes").onclick=async()=>{const types=Array.from(document.querySelectorAll("[data-stand-type]")).map(el=>({stand_no:Number(el.dataset.standType),stand_type:el.value}));try{await api("/api/showroom/stands/types",{types});notify("تم حفظ أنواع الأستاندات");await loadDashboard();}catch(e){notify(e.message);}};
     $("standSearch").oninput=renderStands;
     $("standName").onchange=()=>{const v=$("standName").value.trim();const hit=(state.catalog||[]).find(c=>c.category==="كارتلات"&&c.name.toLowerCase()===v.toLowerCase());if(hit)notify("تم اختيار الكارتلة من الكتالوج");};
     $("whDate").value = todayISO();
-    $("whCatalogSearch").onchange=()=>{const name=$("whCatalogSearch").value.trim();const item=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase());if(item)$("whItem").value=String(item.id);else if(name){$("whItem").value="";notify("سيتم إنشاء الصنف تلقائيًا عند تسجيل دخول الكمية.");}};
+    $("whCatalogSearch").onchange=()=>{const name=$("whCatalogSearch").value.trim();const item=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase());if(item)$("whItem").value=String(item.id);else if(name){$("whItem").value="";notify("الصنف غير مسجل بالمخزون. أضفه أولًا من شاشة إضافة صنف.");}updateWarehouseEntry();};
+    $("whItem").onchange=()=>{const item=state.items.find(x=>x.id===Number($("whItem").value||0));if(item)$("whCatalogSearch").value=item.name;updateWarehouseEntry();};
+    $("whType").onchange=updateWarehouseEntry;
+    $("whAction").onchange=updateWarehouseEntry;
     $("warehouseEventsBody").onclick=async e=>{
       const b=e.target.closest("[data-admin-delete-event]");if(!b)return;
       const reason=prompt("اكتب سبب حذف إذن الدخول أو الخروج");
