@@ -300,12 +300,9 @@ export async function handleApiRequest(request, env) {
   const user = await getSessionUser(request, db);
   if (!user) return json({ error: "يجب تسجيل الدخول أولًا" }, 401);
 
-  // Resolve staff responsibilities from their dedicated accounts.
-  const accountName = String(user.name || "").replace(/[أإآ]/g,"ا").replace(/\s+/g,"").trim();
-  if (accountName === "احمدمنصور" && user.role === "warehouse") user.role = "stock_manager";
-
+  // Roles are loaded from the admin-managed user_security.assigned_role field.
   const isFullManager = ["admin","stock_manager"].includes(user.role);
-  const showroomPaths = ["/api/showroom/stands","/api/showroom/stands/save","/api/showroom/stands/remove","/api/showroom/stands/return","/api/showroom/stands/types"];
+  const showroomPaths = ["/api/showroom","/api/showroom/stands","/api/showroom/stands/save","/api/showroom/stands/remove","/api/showroom/stands/return","/api/showroom/stands/types"];
   const stockPaths = ["/api/warehouse/lots","/api/warehouse/inbound","/api/warehouse/outbound","/api/warehouse/cut","/api/returns","/api/movements/create","/api/items","/api/catalog"];
   if (!isFullManager && showroomPaths.some(p => path === p || path.startsWith(p + "/")) && user.role !== "showroom") return json({error:"هذا القسم مخصص لمسؤولي الأستاندات والـShowroom"},403);
   if (!isFullManager && stockPaths.some(p => path === p || path.startsWith(p + "/")) && user.role !== "warehouse") return json({error:"هذا القسم مخصص لمسؤولي المخزون"},403);
@@ -365,7 +362,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/catalog/import") {
-    if (user.role !== "admin") return json({ error: "استيراد الكتالوج متاح للأدمن فقط" }, 403);
+    if (!isFullManager) return json({ error: "استيراد الكتالوج متاح للإدارة فقط" }, 403);
     const body = await request.json().catch(() => ({}));
     const category = clean(body.category, 40);
     const rows = Array.isArray(body.rows) ? body.rows.slice(0, 5000) : [];
@@ -431,7 +428,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/items/delete") {
-    if (user.role !== "admin") return json({ error: "الأدمن فقط يحذف الأصناف" }, 403);
+    if (!isFullManager) return json({ error: "الحذف متاح للإدارة فقط" }, 403);
     const body = await request.json().catch(() => ({}));
     const id = Number(body.id || 0), reason=clean(body.reason,300);
     if (!id || !reason) return json({ error: "حدد الصنف وسبب الحذف" }, 400);
@@ -448,7 +445,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/items/import") {
-    if (user.role !== "admin") return json({ error: "الأدمن فقط يستورد الأصناف" }, 403);
+    if (!isFullManager) return json({ error: "الاستيراد متاح للإدارة فقط" }, 403);
     const body = await request.json().catch(() => ({}));
     const rows = Array.isArray(body.rows) ? body.rows.slice(0, 500) : [];
     let created = 0;
@@ -517,7 +514,7 @@ export async function handleApiRequest(request, env) {
   };
 
   if (request.method === "POST" && path === "/api/admin/delete-movement") {
-    if (user.role !== "admin") return json({error:"الحذف متاح للأدمن فقط"},403);
+    if (!isFullManager) return json({error:"الحذف متاح للإدارة فقط"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.id||0), reason=clean(b.reason,300);
     if(!id||!reason)return json({error:"حدد الحركة وسبب الحذف"},400);
     const m=await db.prepare("SELECT * FROM movements WHERE id=?").bind(id).first();
@@ -586,7 +583,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/showroom/save") {
-    if (!["admin","warehouse"].includes(user.role)) return json({ error: "مسؤولو المخزون أو الأدمن فقط يمكنهم إدارة الكارتلات" }, 403);
+    if (!isFullManager && user.role !== "showroom") return json({ error: "مسؤولو الـShowroom أو الإدارة فقط يمكنهم إدارة الكارتلات" }, 403);
     const b = await request.json().catch(() => ({}));
     const id = Number(b.id || 0), code = clean(b.code, 60).toUpperCase(), title = clean(b.title, 160);
     const status = clean(b.status || "active", 30);
@@ -715,7 +712,7 @@ export async function handleApiRequest(request, env) {
     return json({ok:true,id:lot});
   }
   if (request.method === "POST" && path === "/api/warehouse/outbound") {
-    if(!["admin","warehouse"].includes(user.role))return json({error:"غير مصرح"},403);
+    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.lot_id||0), qty=num(b.quantity,NaN), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();
     if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate))return json({error:"الكمية أو رقم الإذن أو السيلز أو التاريخ غير صحيح"},400);
@@ -856,7 +853,7 @@ export async function handleApiRequest(request, env) {
     await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=? WHERE id=?").bind(qty,user.id,user.name,id).run();await audit("remove","showroom_stand",id,reason+" — "+qty);return json({ok:true});
   }
     if (request.method === "GET" && path === "/api/audit") {
-    if (user.role !== "admin") return json({error:"غير مصرح"},403);
+    if (!isFullManager) return json({error:"غير مصرح"},403);
     const rows = (await db.prepare("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 250").all()).results || [];
     return json({logs:rows});
   }
