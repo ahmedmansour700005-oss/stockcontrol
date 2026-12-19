@@ -120,6 +120,7 @@
         </div>
         <div class="row">
           <span id="userLabel" class="muted"></span>
+          <button type="button" class="secondary hidden" id="enablePushBtn">🔔 تفعيل تنبيهات الموبايل</button>
           <button type="button" class="secondary" id="refreshBtn">تحديث</button>
           <button type="button" class="secondary" id="passBtn">تغيير كلمة المرور</button>
           <button type="button" class="danger" id="logoutBtn">خروج</button>
@@ -267,7 +268,7 @@
         <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th><th>إجراء</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
       </section>
 <section id="tabCartelaOut" class="card hidden"><h3 style="margin-top:0">الكارتلات الخارجة مع السيلز</h3><p class="muted">كل كارتلة خرجت من المخزن، مع اسم السيلز وتاريخ الخروج. مسؤول المخزون يؤكد الاستلام عند رجوعها.</p><div class="table-wrap"><table><thead><tr><th>الكارتلة</th><th>الكمية</th><th>السيلز</th><th>رقم الإذن</th><th>تاريخ الخروج</th><th>مسؤول الصرف</th><th>إجراء</th></tr></thead><tbody id="cartelaLoansBody"></tbody></table></div></section>
-            <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 12 استاند</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
+            <section id="tabStands" class="card hidden"><div id="showroomPushPanel" class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between"><div><strong>تنبيهات استعارة الكارتلات</strong><div class="muted">التنبيهات دي بتوصل لمسؤولي الشو روم والأستاندات فقط.</div></div><button type="button" class="secondary" id="enablePushInline">تفعيل إشعارات الموبايل</button></div><div id="showroomNotifications" style="margin-top:10px"></div></div><div class="row" style="justify-content:space-between"><h3>Showroom — 12 استاند</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
         <div id="standConfigPanel" class="hidden" style="margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px"><h4 style="margin:0 0 10px">تخصيص أنواع الأستاندات — الأدمن فقط</h4><div id="standTypeSettings" class="form-grid"></div><button type="button" class="success" id="saveStandTypes" style="margin-top:10px">حفظ تقسيم الأستاندات</button></div><div class="form-grid"><div><label>ابحث عن اسم الكارتلة من الكتالوج أو اكتب اسمًا جديدًا</label><input id="standName" list="cartelaCatalogOptions" placeholder="ابحث عن كارتلة..."><datalist id="cartelaCatalogOptions"></datalist></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
         <div><label>لون الهيد</label><select id="standHead"><option value="cream">كريمي</option><option value="brown">بني</option><option value="black">أسود</option></select></div>
         <div><label>الستاند</label><select id="standNo"><option value="1">1 — ستاير خفيف</option><option value="2">2 — ستاير تقيل</option><option value="3">3 — حرير</option><option value="4">4 — حرير</option><option value="5">5 — تنجيد</option><option value="6">6 — تنجيد</option><option value="7">7 — تنجيد</option><option value="8">8 — تنجيد</option><option value="9">9 — تنجيد</option><option value="10">10 — تنجيد</option><option value="11">11 — كوشن تنجيد</option></select></div>
@@ -317,7 +318,8 @@
   <script>
     const $ = id => document.getElementById(id);
     const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
-    const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], warehouseEvents: [], stands: [], standTypes: [], salespeople: [], tab: "warehouse" };
+    const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], warehouseEvents: [], stands: [], standTypes: [], salespeople: [], showroomNotifications: [], tab: "warehouse" };
+    const SHOWROOM_VAPID_PUBLIC_KEY = "BAEHyxL_wuXkNusHezGKCi2HPmz4xLLReAoW6Ggdz7BlZRLO8y7CYtdaS3Pf0CrOj0UlXN0ptu13aW7pIOJY_YM";
     const ROLE_LABEL = { admin: "أدمن", stock_manager: "مدير الاستوك — كل الأقسام", branch: "موظف فرع", warehouse: "مسؤول المخزون فقط", showroom: "مسؤول الأستاندات والـShowroom", showroom_returns: "Showroom + المرتجعات" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
@@ -491,6 +493,8 @@
     function getStandType(n){return (state.standTypes||[]).find(x=>Number(x.stand_no)===Number(n))?.stand_type||"تنجيد";}
     function renderStands(){
       if(!$("standsBody"))return;
+      const alerts=state.showroomNotifications||[];
+      $("showroomNotifications").innerHTML=alerts.length?alerts.map(n=>`<div class="kpi" style="margin-top:8px;border-color:var(--danger)"><strong style="font-size:14px">${esc(n.title)}</strong><div>${esc(n.body)}</div><small class="muted">${fmtDate(n.created_at)}</small></div>`).join(""):'<div class="muted">لا توجد كارتلات متأخرة مسجلة حاليًا.</div>';
       const q=($("standSearch").value||"").toLowerCase();
       const rows=state.stands.filter(x=>!q||x.item_name.toLowerCase().includes(q));
       $("standsBody").innerHTML=rows.map(x=>{const outside=x.status==="outside",late=outside&&x.due_at&&new Date(x.due_at).getTime()<Date.now();return '<tr><td>'+esc(x.item_name)+'</td><td>'+(x.cartela_type==="leather"?"جلد":"كرتون")+'</td><td>'+({cream:"كريمي",brown:"بني",black:"أسود"}[x.head_color]||"—")+'</td><td>'+x.stand_no+' — '+esc(getStandType(x.stand_no))+'</td><td>'+(x.position_no||"—")+'</td><td>'+x.quantity+'</td><td>'+(outside?'<span class="badge warn">خارج المعرض</span>':'<span class="badge ok">في الستاند</span>')+'</td><td>'+(outside?esc(x.borrowed_to||"—"):"—")+'</td><td>'+esc(x.out_at||x.returned_at||x.updated_at||"—")+'</td><td>'+(outside?esc(x.due_at||"—"):"—")+'</td><td>'+(outside?(late?'<span class="badge danger">متأخرة</span>':'<span class="badge ok">في الميعاد</span>'):"—")+'</td><td>'+(outside?'<button class="success" data-stand-return="'+x.id+'">تسجيل رجوع</button>':'<button data-stand="'+x.id+'">إخراج لسيلز</button>')+'</td></tr>'}).join("")||'<tr><td colspan="12">لا توجد كارتلات</td></tr>';
@@ -527,6 +531,8 @@
       const isStockManager = ["admin","stock_manager"].includes(state.user.role);
       const canManageStock = isStockManager || state.user.role === "warehouse";
       const isShowroomStaff = ["showroom","showroom_returns"].includes(state.user.role);
+      $("enablePushBtn").classList.toggle("hidden",!isShowroomStaff);
+      $("enablePushInline").classList.toggle("hidden",!isShowroomStaff);
       const canManageShowroom = isStockManager || isShowroomStaff;
       const canManageReturns = isStockManager || state.user.role === "showroom_returns";
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
@@ -607,6 +613,7 @@
       state.stands = stands.items || [];
       state.standTypes = stands.standTypes || [];
       state.salespeople = sales.salespeople || [];
+      state.showroomNotifications = showroomStaff ? ((await api("/api/showroom/notifications")).notifications || []) : [];
       renderAll(); renderWarehouse(); renderStands();
       if (state.user?.must_change_password) $("passBtn").click();
     }
@@ -799,6 +806,21 @@
     };
     $("warehouseLotsBody").onclick=async e=>{const b=e.target.closest("[data-lot]");if(!b)return;const lot=state.lots.find(x=>x.id===Number(b.dataset.lot));if(!lot)return;const roll=lot.stock_type==="fabric_roll",isCartela=["commercial_cartela","consumer_cartela"].includes(lot.stock_type);const n=roll?(Number(prompt("طول القص بالمتر")||0)*100+Number(prompt("السنتيمترات المتبقية من المتر (0–99)")||0)):Number(prompt("الكمية المراد صرفها")),permit=prompt("رقم الإذن"),salesperson=prompt("اسم السيلز المستلم ("+state.salespeople.join("، ")+")"),movement_date=prompt("تاريخ الحركة YYYY-MM-DD",todayISO());if(!(n>0)||!permit||!state.salespeople.includes(salesperson)||!movement_date)return;try{await api(roll?"/api/warehouse/cut":"/api/warehouse/outbound",roll?{lot_id:lot.id,length_cm:n,permission_no:permit,salesperson,movement_date}:{lot_id:lot.id,quantity:n,permission_no:permit,salesperson,movement_date});notify(isCartela?"تم تسجيل خروج الكارتلة مع السيلز":"تم تسجيل الحركة");await loadDashboard();}catch(err){notify(err.message);}};
     $("cartelaLoansBody").onclick=async e=>{const b=e.target.closest("[data-cartela-return]");if(!b)return;const returned_date=todayISO();if(!confirm("تأكيد استلام الكارتلة وإضافتها مرة أخرى لرصيد المخزن؟"))return;try{await api("/api/warehouse/cartela-return",{id:Number(b.dataset.cartelaReturn),returned_date});notify("تم إرجاع الكارتلة للمخزون وتحديث الرصيد");await loadDashboard();}catch(err){notify(err.message);}};
+    async function enableShowroomPush(){
+      if(!["showroom","showroom_returns"].includes(state.user?.role)){notify("تفعيل الإشعارات متاح لمسؤولي الشو روم فقط");return;}
+      if(!("serviceWorker" in navigator)||!("PushManager" in window)){notify("المتصفح لا يدعم إشعارات Push");return;}
+      try{
+        const permission=await Notification.requestPermission();
+        if(permission!=="granted"){notify("اسمح بالإشعارات من إعدادات المتصفح أولًا");return;}
+        const registration=await navigator.serviceWorker.register("/sw.js");
+        let subscription=await registration.pushManager.getSubscription();
+        if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(SHOWROOM_VAPID_PUBLIC_KEY.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((SHOWROOM_VAPID_PUBLIC_KEY.length+3)%4)),c=>c.charCodeAt(0))});
+        await api("/api/showroom/push-subscription",{subscription:subscription.toJSON()});
+        notify("تم تفعيل إشعارات الموبايل لحساب مسؤول الشو روم");
+      }catch(err){notify("تعذر تفعيل الإشعارات: "+err.message);}
+    }
+    $("enablePushBtn").onclick=enableShowroomPush;
+    $("enablePushInline").onclick=enableShowroomPush;
     $("standsBody").onclick=async e=>{const back=e.target.closest("[data-stand-return]");if(back){if(!confirm("تأكيد رجوع الكارتلة إلى نفس الستاند والترتيب المسجلين؟"))return;try{await api("/api/showroom/stands/return",{id:Number(back.dataset.standReturn)});notify("تم رجوع الكارتلة لمكانها الأصلي");await loadDashboard();}catch(err){notify(err.message);}return;}const b=e.target.closest("[data-stand]");if(!b)return;const quantity=Number(prompt("الكمية المراد إخراجها")),salesperson=prompt("الكارتلة خارجة مع أي سيلز؟ ("+state.salespeople.join("، ")+")"),due_at=prompt("موعد الإرجاع بصيغة YYYY-MM-DDTHH:mm (مثال 2026-12-20T17:00)");if(!(quantity>0)||!state.salespeople.includes(salesperson)||!due_at)return;try{await api("/api/showroom/stands/remove",{id:Number(b.dataset.stand),quantity,salesperson,due_at});notify("تم تسجيل خروج الكارتلة من الاستوك");await loadDashboard();}catch(err){notify(err.message);}};
     $("addReturnBtn").onclick = () => {
       const names=[...new Set([...(state.items||[]).map(x=>x.name),...(state.catalog||[]).map(x=>x.name)])];
