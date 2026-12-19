@@ -534,20 +534,33 @@
     async function loadDashboard() {
       const data = await api("/api/dashboard");
       state.user = data.user;
+      const role = state.user?.role;
+      const fullManager = ["admin","stock_manager"].includes(role);
+      const warehouseStaff = role === "warehouse";
+      const showroomStaff = role === "showroom";
       state.catalog = (await api("/api/catalog")).catalog || [];
       state.summary = data.summary;
-      state.items = data.items;
-      state.movements = data.movements;
+      state.items = data.items || [];
+      state.movements = data.movements || [];
       state.users = data.users || [];
       const [showroom, loans, returns, audit, warehouse, stands, sales] = await Promise.all([
-        api("/api/showroom"), api("/api/showroom/loans"), api("/api/returns"),
-        state.user?.role === "admin" ? api("/api/audit") : Promise.resolve({logs:[]}),
-        api("/api/warehouse/lots"), api("/api/showroom/stands"), api("/api/salespeople")
+        (fullManager || showroomStaff) ? api("/api/showroom") : Promise.resolve({cartelas:[]}),
+        (fullManager || showroomStaff) ? api("/api/showroom/loans") : Promise.resolve({loans:[]}),
+        (fullManager || warehouseStaff) ? api("/api/returns") : Promise.resolve({returns:[]}),
+        role === "admin" ? api("/api/audit") : Promise.resolve({logs:[]}),
+        (fullManager || warehouseStaff) ? api("/api/warehouse/lots") : Promise.resolve({lots:[],events:[]}),
+        (fullManager || showroomStaff) ? api("/api/showroom/stands") : Promise.resolve({items:[],standTypes:[]}),
+        (fullManager || warehouseStaff || showroomStaff) ? api("/api/salespeople") : Promise.resolve({salespeople:[]})
       ]);
       state.cartelas = showroom.cartelas || [];
       state.loans = loans.loans || [];
       state.returns = returns.returns || [];
-      state.audit = audit.logs || []; state.lots=warehouse.lots||[]; state.warehouseEvents=warehouse.events||[]; state.stands=stands.items||[]; state.standTypes=stands.standTypes||[]; state.salespeople=sales.salespeople||[];
+      state.audit = audit.logs || [];
+      state.lots = warehouse.lots || [];
+      state.warehouseEvents = warehouse.events || [];
+      state.stands = stands.items || [];
+      state.standTypes = stands.standTypes || [];
+      state.salespeople = sales.salespeople || [];
       renderAll(); renderWarehouse(); renderStands();
       if (state.user?.must_change_password) $("passBtn").click();
     }
