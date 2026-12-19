@@ -341,6 +341,7 @@ export async function handleApiRequest(request, env) {
       lowWarehouseCount: items.filter(x => num(x.warehouse_qty, 0) <= num(x.min_warehouse_qty, 0)).length,
       stockCostValue: num(items.reduce((s, x) => s + (num(x.branch_qty, 0) + num(x.warehouse_qty, 0)) * num(x.cost_price, 0), 0))
     };
+    if (user.role === "showroom") return json({user, summary:{totalCartelas:0}, items:[], movements:[], users:[]});
     return json({ user, summary, items, movements, users });
   }
 
@@ -669,7 +670,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/returns/review") {
-    if (user.role !== "admin") return json({error:"اعتماد المرتجعات للإدارة فقط"},403);
+    if (!isFullManager) return json({error:"اعتماد المرتجعات للإدارة فقط"},403);
     const b = await request.json().catch(() => ({}));
     const id = Number(b.id || 0), decision = clean(b.decision,30), note = clean(b.note,300);
     const ret = await db.prepare("SELECT * FROM returns WHERE id=? AND status='pending'").bind(id).first();
@@ -757,7 +758,7 @@ export async function handleApiRequest(request, env) {
     return json({items,standTypes});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/types") {
-    if(user.role!=="admin")return json({error:"تعديل تقسيم الأستاندات متاح للأدمن فقط"},403);
+    if(!isFullManager)return json({error:"تعديل تقسيم الأستاندات متاح لمدير الاستوك أو الأدمن فقط"},403);
     const b=await request.json().catch(()=>({})),types=Array.isArray(b.types)?b.types:[];
     if(types.length!==12||types.some(x=>!Number.isInteger(Number(x.stand_no))||Number(x.stand_no)<1||Number(x.stand_no)>12||!["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن","استاند مجمع"].includes(String(x.stand_type))))return json({error:"راجع نوع كل استاند من 1 إلى 12"},400);
     for(const x of types)await db.prepare("INSERT INTO showroom_stand_types(stand_no,stand_type,updated_by_name,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(stand_no) DO UPDATE SET stand_type=excluded.stand_type,updated_by_name=excluded.updated_by_name,updated_at=CURRENT_TIMESTAMP").bind(Number(x.stand_no),String(x.stand_type),user.name).run();
