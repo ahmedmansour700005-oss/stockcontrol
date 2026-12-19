@@ -134,10 +134,18 @@
         <button type="button" class="secondary" data-tab="returns">↩️ المرتجعات</button>
         <button type="button" class="secondary" data-tab="stands">🗂️ Showroom — الأستاندات</button>
         <button type="button" class="secondary hidden" id="auditTabBtn" data-tab="audit">🧾 سجل التدقيق</button>
+        <button type="button" class="secondary hidden" id="managementTabBtn" data-tab="management">📊 لوحة الإدارة</button>
+        <button type="button" class="secondary hidden" id="stocktakeTabBtn" data-tab="stocktake">🔎 الجرد</button>
+        <button type="button" class="secondary hidden" id="reportsTabBtn" data-tab="reports">📈 التقارير</button>
+        <button type="button" class="secondary hidden" id="backupBtn">💾 نسخة احتياطية</button>
         <button type="button" class="secondary hidden" id="usersTabBtn" data-tab="users">👥 الحسابات</button>
       </div>
 
-      <section id="tabStock" class="card">
+      
+      <section id="tabManagement" class="card hidden"><h3>لوحة متابعة الإدارة</h3><div id="managementKpis" class="grid"></div><h3>تنبيهات المخزون</h3><div class="table-wrap"><table><thead><tr><th>الصنف</th><th>الكود</th><th>رصيد الفرع</th><th>حد الفرع</th><th>رصيد المخزن</th><th>حد المخزن</th></tr></thead><tbody id="managementAlerts"></tbody></table></div></section>
+      <section id="tabStocktake" class="card hidden"><h3>الجرد والتسويات</h3><form id="stocktakeForm" class="form-grid"><div><label>الصنف</label><select id="stocktakeItem"></select></div><div><label>الرصيد الفعلي بالمخزن</label><input id="stocktakeQty" type="number" min="0" step="0.01" required></div><div><label>سبب الجرد</label><input id="stocktakeReason" required></div><div><button class="success" type="submit">تسجيل للمراجعة</button></div></form><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>النظام</th><th>الفعلي</th><th>الفرق</th><th>السبب</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody id="stocktakeBody"></tbody></table></div></section>
+      <section id="tabReports" class="card hidden"><h3>تقرير حركة الموظفين</h3><div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الحركات</th><th>وارد</th><th>صرف وتحويل</th><th>آخر نشاط</th></tr></thead><tbody id="staffReportBody"></tbody></table></div><h3>الكارتلات حسب السيلز</h3><div class="table-wrap"><table><thead><tr><th>السيلز</th><th>عدد الخروج</th><th>الكمية</th><th>بالخارج</th></tr></thead><tbody id="salesReportBody"></tbody></table></div></section>
+\n      <section id="tabStock" class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:12px">
           <div class="row" style="flex:1;min-width:240px">
             <input id="searchInput" type="search" placeholder="ابحث بالاسم أو الكود (SKU) أو اللون..." style="max-width:300px">
@@ -774,6 +782,12 @@
       $("tabShowroom").classList.add("hidden");
       $("tabReturns").classList.toggle("hidden", state.tab !== "returns");
       $("tabAudit").classList.toggle("hidden", state.tab !== "audit");
+      $("tabManagement").classList.toggle("hidden",state.tab!=="management");
+      $("tabStocktake").classList.toggle("hidden",state.tab!=="stocktake");
+      $("tabReports").classList.toggle("hidden",state.tab!=="reports");
+      if(state.tab==="management")loadManagementExtras();
+      if(state.tab==="stocktake")loadStocktake();
+      if(state.tab==="reports")loadStaffReports();
     });
 
     $("itemsBody").onclick = async e => {
@@ -858,7 +872,29 @@
       } catch (err) { notify(err.message); }
     };
 
-    $("passBtn").onclick = () => {
+
+    const managerExtras=["admin","stock_manager"].includes(state.user?.role);
+    ["managementTabBtn","stocktakeTabBtn","reportsTabBtn"].forEach(id=>$(id).classList.toggle("hidden",!managerExtras));
+    $("backupBtn").classList.toggle("hidden",state.user?.role!=="admin");
+    async function loadManagementExtras(){
+      const r=await api("/api/management/overview"),t=r.totals;
+      const cards=[["الأصناف",t.items],["رصيد الفرع",t.branch],["رصيد المخزن",t.warehouse],["كارتلات بالخارج",t.outCartelas],["حركات اليوم",t.movementsToday],["مرتجعات معلقة",t.pendingReturns],["جرد بانتظار الاعتماد",t.pendingStocktakes],["كارتلات متأخرة",t.overdueCartelas]];
+      $("managementKpis").innerHTML=cards.map(x=>'<div class="kpi"><small>'+esc(x[0])+'</small><strong>'+esc(x[1])+'</strong></div>').join("");
+      $("managementAlerts").innerHTML=r.lowStock.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.sku)+'</td><td>'+esc(x.branch_qty)+'</td><td>'+esc(x.min_branch_qty)+'</td><td>'+esc(x.warehouse_qty)+'</td><td>'+esc(x.min_warehouse_qty)+'</td></tr>').join("")||'<tr><td colspan="6">لا توجد نواقص</td></tr>';
+    }
+    async function loadStocktake(){
+      $("stocktakeItem").innerHTML=state.items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.sku)+'</option>').join("");
+      const r=await api("/api/stocktake");$("stocktakeBody").innerHTML=r.sessions.map(x=>'<tr><td>'+esc(x.created_at)+'</td><td>'+esc(x.item_name)+'</td><td>'+esc(x.system_qty)+'</td><td>'+esc(x.counted_qty)+'</td><td>'+esc(x.variance)+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.status)+'</td><td>'+(x.status==="pending"?'<button data-stocktake="'+x.id+'" data-decision="approve" class="success">اعتماد</button> <button data-stocktake="'+x.id+'" data-decision="reject" class="danger">رفض</button>':'—')+'</td></tr>').join("");
+    }
+    async function loadStaffReports(){
+      const r=await api("/api/reports/staff");
+      $("staffReportBody").innerHTML=r.staff.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.movements)+'</td><td>'+esc(x.inbound||0)+'</td><td>'+esc(x.outbound||0)+'</td><td>'+esc(x.last_activity||"—")+'</td></tr>').join("");
+      $("salesReportBody").innerHTML=r.sales.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.issued)+'</td><td>'+esc(x.quantity||0)+'</td><td>'+esc(x.still_out||0)+'</td></tr>').join("");
+    }
+    $("stocktakeForm").onsubmit=async e=>{e.preventDefault();try{const r=await api("/api/stocktake",{item_id:Number($("stocktakeItem").value),counted_qty:Number($("stocktakeQty").value),reason:$("stocktakeReason").value});notify("تم تسجيل الجرد. الفرق "+r.variance+"، ولن يتغير الرصيد قبل الاعتماد.");$("stocktakeForm").reset();await loadStocktake();}catch(err){notify(err.message);}};
+    $("stocktakeBody").onclick=async e=>{const b=e.target.closest("[data-stocktake]");if(!b)return;if(!confirm(b.dataset.decision==="approve"?"اعتماد الجرد وتعديل الرصيد؟":"رفض الجرد؟"))return;try{await api("/api/stocktake/review",{id:Number(b.dataset.stocktake),decision:b.dataset.decision,note:prompt("ملاحظة (اختياري)")||""});notify("تمت مراجعة الجرد");await loadDashboard();await loadStocktake();}catch(err){notify(err.message);}};
+    $("backupBtn").onclick=()=>window.open("/api/backup","_blank");
+\n    $("passBtn").onclick = () => {
       openModal(`
         <h3 style="margin-top:0">تغيير كلمة المرور</h3>
         <form id="passForm" style="display:grid;gap:12px">
