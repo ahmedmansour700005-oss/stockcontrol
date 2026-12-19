@@ -389,7 +389,11 @@ export async function handleApiRequest(request, env) {
     const color = clean(body.color, 60);
     const unit = clean(body.unit || "متر", 30) || "متر";
     const branchQty = Math.max(0, num(body.branch_qty, 0));
-    const warehouseQty = Math.max(0, num(body.warehouse_qty, 0));
+    const initialLengthM = Math.floor(Math.max(0, num(body.initial_length_m, 0)));
+    const initialLengthCm = Math.floor(Math.max(0, num(body.initial_length_cm, 0)));
+    if (initialLengthCm > 99) return json({ error: "السنتيمترات يجب أن تكون من 0 إلى 99" }, 400);
+    const initialLengthTotalCm = initialLengthM * 100 + initialLengthCm;
+    const warehouseQty = initialLengthTotalCm / 100;
     const minBranch = Math.max(0, num(body.min_branch_qty, 10));
     const minWarehouse = Math.max(0, num(body.min_warehouse_qty, 20));
     const costPrice = Math.max(0, num(body.cost_price, 0));
@@ -417,6 +421,15 @@ export async function handleApiRequest(request, env) {
       ).bind(sku, name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
       const newId = Number(res.meta?.last_row_id || 0);
       if (newId) { const catalogCategory = category === "قماش تنجيد" || category === "تنجيد" ? "تنجيد" : category === "كارتلات" ? "كارتلات" : "ستاير"; await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,catalogCategory,user.id,user.name).run(); }
+      if (newId && initialLengthTotalCm > 0) {
+        const lotResult = await db.prepare(
+          "INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','رصيد افتتاحي','',0,?,?,?)"
+        ).bind(newId, initialLengthTotalCm, user.id, user.name).run();
+        const lotId = Number(lotResult.meta?.last_row_id || 0);
+        await db.prepare(
+          "INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'رصيد افتتاحي','',?,?,?)"
+        ).bind(lotId,newId,initialLengthTotalCm,user.id,user.name,"رصيد افتتاحي عند إنشاء الصنف").run();
+      }
       if (newId && (branchQty > 0 || warehouseQty > 0)) {
         await db.prepare(
           "INSERT INTO movements(item_id, type, qty, before_branch, after_branch, before_warehouse, after_warehouse, note, actor_email, actor_name) VALUES(?, 'in_warehouse', ?, 0, ?, 0, ?, 'رصيد افتتاحي', ?, ?)"
