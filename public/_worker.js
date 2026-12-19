@@ -118,6 +118,8 @@ export async function ensureSchema(db, env) {
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
     try { await db.prepare("ALTER TABLE items ADD COLUMN stock_category TEXT NOT NULL DEFAULT 'full_rolls'").run(); } catch {}
+    await db.prepare("UPDATE items SET stock_category='cartelas' WHERE category='كارتلات' AND stock_category='full_rolls'").run();
+    await db.prepare("UPDATE items SET stock_category='cut_fabric' WHERE category LIKE '%تقطيع%' AND stock_category='full_rolls'").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS fabric_catalog (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, category TEXT NOT NULL, created_by_id INTEGER NOT NULL DEFAULT 0, created_by_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(name, category))").run();
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'ستائر', color TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'متر', branch_qty REAL NOT NULL DEFAULT 0, warehouse_qty REAL NOT NULL DEFAULT 0, min_branch_qty REAL NOT NULL DEFAULT 10, min_warehouse_qty REAL NOT NULL DEFAULT 20, cost_price REAL NOT NULL DEFAULT 0, sell_price REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
