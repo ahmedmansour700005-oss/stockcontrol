@@ -471,9 +471,25 @@
 
     function renderWarehouse(){
       if(!$("warehouseLotsBody"))return;
-      $("whItem").innerHTML='<option value="">-- اختر الصنف --</option>'+state.items.map(x=>{const cm=Math.round(Number(x.warehouse_qty||0)*100),bal=x.unit==="متر"?(Math.floor(cm/100)+"م "+cm%100+"سم"):(Number(x.warehouse_qty||0)+" "+(x.unit||""));return '<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.color||"")+' | الرصيد: '+esc(bal)+'</option>';}).join("");
+      const selectedItemId=$("whItem").value;
+      const itemOptions=state.items.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"ar"));
+      const itemSelect=$("whItem");
+      itemSelect.replaceChildren();
+      const placeholder=document.createElement("option");
+      placeholder.value="";
+      placeholder.textContent=itemOptions.length ? "-- اختر الصنف ("+itemOptions.length+") --" : "لا توجد أصناف مسجلة بالمخزون";
+      itemSelect.appendChild(placeholder);
+      itemOptions.forEach(x=>{
+        const cm=Math.round(Number(x.warehouse_qty||0)*100);
+        const bal=x.unit==="متر"?(Math.floor(cm/100)+"م "+cm%100+"سم"):(Number(x.warehouse_qty||0)+" "+(x.unit||""));
+        const option=document.createElement("option");
+        option.value=String(x.id);
+        option.textContent=String(x.name||"صنف بدون اسم")+" — "+String(x.color||"بدون لون")+" | "+String(x.sku||"")+" | الرصيد: "+bal;
+        itemSelect.appendChild(option);
+      });
+      if(selectedItemId && itemOptions.some(x=>String(x.id)===selectedItemId))itemSelect.value=selectedItemId;
       $("cartelaCatalogOptions").innerHTML=(state.catalog||[]).filter(c=>c.category==="كارتلات").map(c=>`<option value="${esc(c.name)}"></option>`).join("");
-      $("warehouseCatalogOptions").innerHTML=(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("");
+      $("warehouseCatalogOptions").innerHTML=itemOptions.map(x=>`<option value="${esc(String(x.name||"")+" — "+String(x.color||"بدون لون")+" ["+String(x.sku||"")+"]")}"></option>`).join("");
       $("whSales").innerHTML=state.salespeople.map(x=>'<option>'+esc(x)+'</option>').join("");
       updateWarehouseEntry();
       const labels={commercial_cartela:"كارتلات تجاري",consumer_cartela:"كارتلات استهلاكي",fabric_roll:"توب قماش",cut_return:"تقطيع راجع"};
@@ -750,8 +766,29 @@
     $("standSearch").oninput=renderStands;
     $("standName").onchange=()=>{const v=$("standName").value.trim();const hit=(state.catalog||[]).find(c=>c.category==="كارتلات"&&c.name.toLowerCase()===v.toLowerCase());if(hit)notify("تم اختيار الكارتلة من الكتالوج");};
     $("whDate").value = todayISO();
-    $("whCatalogSearch").onchange=()=>{const name=$("whCatalogSearch").value.trim();const item=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase());if(item)$("whItem").value=String(item.id);if(item&&item.unit==="متر")$("whType").value="fabric_roll";else if(name){$("whItem").value="";notify("الصنف غير مسجل بالمخزون. أضفه أولًا من شاشة إضافة صنف.");}updateWarehouseEntry();};
-    $("whItem").onchange=()=>{const item=state.items.find(x=>x.id===Number($("whItem").value||0));if(item){$("whCatalogSearch").value=item.name;if(item.unit==="متر")$("whType").value="fabric_roll";}updateWarehouseEntry();};
+    $("whCatalogSearch").placeholder="ابحث باسم الصنف أو اللون أو الكود المسجل بالمخزون";
+    $("whCatalogSearch").onchange=()=>{
+      const term=$("whCatalogSearch").value.trim().toLocaleLowerCase();
+      const item=state.items.find(x=>{
+        const label=(String(x.name||"")+" — "+String(x.color||"بدون لون")+" ["+String(x.sku||"")+"]").toLocaleLowerCase();
+        return label===term || (String(x.name||"").toLocaleLowerCase()===term && state.items.filter(y=>String(y.name||"").toLocaleLowerCase()===term).length===1);
+      });
+      if(item){
+        $("whItem").value=String(item.id);
+        const category=item.stock_category||"full_rolls";
+        $("whType").value=category==="cartelas"?"commercial_cartela":category==="cut_fabric"?"cut_return":"fabric_roll";
+      }else if(term){$("whItem").value="";notify("الصنف غير موجود ضمن الأصناف المسجلة بالمخزون. راجع الاسم أو الكود.");}
+      updateWarehouseEntry();
+    };
+    $("whItem").onchange=()=>{
+      const item=state.items.find(x=>String(x.id)===String($("whItem").value||""));
+      if(item){
+        $("whCatalogSearch").value=String(item.name||"")+" — "+String(item.color||"بدون لون")+" ["+String(item.sku||"")+"]";
+        const category=item.stock_category||"full_rolls";
+        $("whType").value=category==="cartelas"?"commercial_cartela":category==="cut_fabric"?"cut_return":"fabric_roll";
+      }
+      updateWarehouseEntry();
+    };
     $("whType").onchange=updateWarehouseEntry;
     $("whAction").onchange=updateWarehouseEntry;
     $("warehouseEventsBody").onclick=async e=>{
