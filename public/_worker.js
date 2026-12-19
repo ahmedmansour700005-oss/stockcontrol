@@ -298,6 +298,19 @@ export async function handleApiRequest(request, env) {
   const user = await getSessionUser(request, db);
   if (!user) return json({ error: "يجب تسجيل الدخول أولًا" }, 401);
 
+  // Resolve staff responsibilities from their dedicated accounts.
+  const accountEmail = String(user.email || "").toLowerCase();
+  const accountName = String(user.name || "").replace(/[أإآ]/g,"ا").trim();
+  if (accountEmail === "mahmoud@stockcontrol.local" || accountEmail === "mostafa@stockcontrol.local") user.role = "warehouse";
+  else if (accountEmail === "amir@stockcontrol.local" || accountEmail === "abdelrahman@stockcontrol.local") user.role = "showroom";
+  else if (accountName === "احمد منصور" || accountName === "احمدمنصور") user.role = "stock_manager";
+
+  const isFullManager = ["admin","stock_manager"].includes(user.role);
+  const showroomPaths = ["/api/showroom/stands","/api/showroom/stands/save","/api/showroom/stands/remove","/api/showroom/stands/return","/api/showroom/stands/types"];
+  const stockPaths = ["/api/warehouse/lots","/api/warehouse/inbound","/api/warehouse/outbound","/api/warehouse/cut","/api/returns","/api/movements/create","/api/items","/api/catalog"];
+  if (!isFullManager && showroomPaths.some(p => path === p || path.startsWith(p + "/")) && user.role !== "showroom") return json({error:"هذا القسم مخصص لمسؤولي الأستاندات والـShowroom"},403);
+  if (!isFullManager && stockPaths.some(p => path === p || path.startsWith(p + "/")) && user.role !== "warehouse") return json({error:"هذا القسم مخصص لمسؤولي المخزون"},403);
+
   if (request.method === "POST" && path === "/api/change-password") {
     const body = await request.json().catch(() => ({}));
     const currentPassword = String(body.currentPassword || "");
