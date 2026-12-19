@@ -538,6 +538,8 @@
       $("tabUsers").classList.toggle("hidden",!isAdmin);
       $("addItemBtn").classList.toggle("hidden", !canManageStock);
       $("importCsvLabel").classList.toggle("hidden", !isStockManager);
+      $("exportCsvBtn").classList.toggle("hidden", !isStockManager);
+      $("backupBtn").classList.toggle("hidden", !isAdmin);
       $("catalogBtn").classList.toggle("hidden", !isStockManager);
       $("usersTabBtn").classList.toggle("hidden", !isAdmin);
       renderKpis();
