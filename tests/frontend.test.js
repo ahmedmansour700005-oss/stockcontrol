@@ -27,3 +27,16 @@ test("all twelve showroom stands are offered in the stand selector", async () =>
   assert.match(html, /Array\.from\(\{length:12\}/);
   assert.match(html, /data-stand-type/);
 });
+
+
+test("management tabs are enabled after login for admin and stock manager roles", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(html, /\["managementTabBtn","stocktakeTabBtn","reportsTabBtn"\]\.forEach\(id=>\$\(id\)\.classList\.toggle\("hidden",!isStockManager\)\)/);
+  assert.match(html, /\$\("auditTabBtn"\)\.classList\.toggle\("hidden",!isStockManager\)/);
+  assert.doesNotMatch(html, /const managerExtras=\["admin","stock_manager"\]\.includes\(state\.user\?\.role\)/);
+});
+
+test("dashboard API does not calculate or expose stock cost values", async () => {
+  const worker = await readFile(new URL("../public/_worker.js", import.meta.url), "utf8");
+  assert.doesNotMatch(worker, /stockCostValue/);
+});
