@@ -704,7 +704,7 @@ export async function handleApiRequest(request, env) {
     return json({lots,events});
   }
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
-    if(!["admin","warehouse"].includes(user.role)) return json({error:"غير مصرح"},403);
+    if(!["admin","warehouse","stock_manager"].includes(user.role)) return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})); let itemId=Number(b.item_id||0); const type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
     if((!itemId&&!clean(b.item_name,160))||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     let item=itemId?await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first():null;
