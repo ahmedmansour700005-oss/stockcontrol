@@ -393,7 +393,8 @@ export async function handleApiRequest(request, env) {
     const initialLengthCm = Math.floor(Math.max(0, num(body.initial_length_cm, 0)));
     if (initialLengthCm > 99) return json({ error: "السنتيمترات يجب أن تكون من 0 إلى 99" }, 400);
     const initialLengthTotalCm = initialLengthM * 100 + initialLengthCm;
-    const warehouseQty = initialLengthTotalCm / 100;
+    const hasInitialLength = body.initial_length_m !== undefined || body.initial_length_cm !== undefined;
+    const warehouseQty = hasInitialLength ? initialLengthTotalCm / 100 : Math.max(0, num(body.warehouse_qty, 0));
     const minBranch = Math.max(0, num(body.min_branch_qty, 10));
     const minWarehouse = Math.max(0, num(body.min_warehouse_qty, 20));
     const costPrice = Math.max(0, num(body.cost_price, 0));
