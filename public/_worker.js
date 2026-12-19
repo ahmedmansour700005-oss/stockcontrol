@@ -111,7 +111,6 @@ export async function ensureSchema(db, env) {
     for (const [email,name,hash] of initialWarehouseUsers) {
       await db.prepare("INSERT OR IGNORE INTO users(email,name,role,password_hash,active) VALUES(?,?,'warehouse',?,1)").bind(email,name,hash).run();
       await db.prepare("INSERT OR IGNORE INTO user_security(user_id,must_change_password) SELECT id,1 FROM users WHERE email=?").bind(email).run();
-      await db.prepare("UPDATE users SET password_hash=? WHERE email=? AND EXISTS (SELECT 1 FROM user_security WHERE user_id=users.id AND must_change_password=1)").bind(hash,email).run();
     }
     await db.prepare("UPDATE user_security SET assigned_role=CASE (SELECT email FROM users WHERE id=user_security.user_id) WHEN 'abdelrahman@stockcontrol.local' THEN 'showroom' WHEN 'amir@stockcontrol.local' THEN 'showroom' WHEN 'mahmoud@stockcontrol.local' THEN 'warehouse' WHEN 'mostafa@stockcontrol.local' THEN 'warehouse' ELSE assigned_role END WHERE user_id IN (SELECT id FROM users WHERE email IN ('abdelrahman@stockcontrol.local','amir@stockcontrol.local','mahmoud@stockcontrol.local','mostafa@stockcontrol.local'))").run();
     await db.prepare(
