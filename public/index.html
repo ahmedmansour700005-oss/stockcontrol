@@ -712,8 +712,8 @@
     $("standSearch").oninput=renderStands;
     $("standName").onchange=()=>{const v=$("standName").value.trim();const hit=(state.catalog||[]).find(c=>c.category==="كارتلات"&&c.name.toLowerCase()===v.toLowerCase());if(hit)notify("تم اختيار الكارتلة من الكتالوج");};
     $("whDate").value = todayISO();
-    $("whCatalogSearch").onchange=()=>{const name=$("whCatalogSearch").value.trim();const item=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase());if(item)$("whItem").value=String(item.id);else if(name){$("whItem").value="";notify("الصنف غير مسجل بالمخزون. أضفه أولًا من شاشة إضافة صنف.");}updateWarehouseEntry();};
-    $("whItem").onchange=()=>{const item=state.items.find(x=>x.id===Number($("whItem").value||0));if(item)$("whCatalogSearch").value=item.name;updateWarehouseEntry();};
+    $("whCatalogSearch").onchange=()=>{const name=$("whCatalogSearch").value.trim();const item=state.items.find(x=>x.name.toLowerCase()===name.toLowerCase());if(item)$("whItem").value=String(item.id);if(item&&item.unit==="متر")$("whType").value="fabric_roll";else if(name){$("whItem").value="";notify("الصنف غير مسجل بالمخزون. أضفه أولًا من شاشة إضافة صنف.");}updateWarehouseEntry();};
+    $("whItem").onchange=()=>{const item=state.items.find(x=>x.id===Number($("whItem").value||0));if(item){$("whCatalogSearch").value=item.name;if(item.unit==="متر")$("whType").value="fabric_roll";}updateWarehouseEntry();};
     $("whType").onchange=updateWarehouseEntry;
     $("whAction").onchange=updateWarehouseEntry;
     $("warehouseEventsBody").onclick=async e=>{
