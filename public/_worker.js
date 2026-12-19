@@ -117,6 +117,7 @@ export async function ensureSchema(db, env) {
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     ).run();
+    try { await db.prepare("ALTER TABLE items ADD COLUMN stock_category TEXT NOT NULL DEFAULT 'full_rolls'").run(); } catch {}
     await db.prepare("CREATE TABLE IF NOT EXISTS fabric_catalog (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, category TEXT NOT NULL, created_by_id INTEGER NOT NULL DEFAULT 0, created_by_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(name, category))").run();
     await db.prepare(
       "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'ستائر', color TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT 'متر', branch_qty REAL NOT NULL DEFAULT 0, warehouse_qty REAL NOT NULL DEFAULT 0, min_branch_qty REAL NOT NULL DEFAULT 10, min_warehouse_qty REAL NOT NULL DEFAULT 20, cost_price REAL NOT NULL DEFAULT 0, sell_price REAL NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
@@ -391,6 +392,8 @@ export async function handleApiRequest(request, env) {
     if (!sku) sku = `SKU-${Date.now()}-${randomHex(2).toUpperCase()}`;
     const name = clean(body.name, 160);
     const category = clean(body.category || "ستائر", 60) || "ستائر";
+    const stockCategory = clean(body.stock_category || "full_rolls", 30);
+    if (!["full_rolls","cartelas","cut_fabric"].includes(stockCategory)) return json({error:"اختر فئة مخزون صحيحة"},400);
     const color = clean(body.color, 60);
     const unit = clean(body.unit || "متر", 30) || "متر";
     const branchQty = Math.max(0, num(body.branch_qty, 0));
@@ -413,8 +416,8 @@ export async function handleApiRequest(request, env) {
       if (!existing) return json({ error: "الصنف غير موجود" }, 404);
       try {
         await db.prepare(
-          "UPDATE items SET sku=?, name=?, category=?, color=?, unit=?, min_branch_qty=?, min_warehouse_qty=?, cost_price=?, sell_price=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
-        ).bind(sku, name, category, color, unit, minBranch, minWarehouse, costPrice, sellPrice, notes, id).run();
+          "UPDATE items SET sku=?, name=?, category=?, stock_category=?, color=?, unit=?, min_branch_qty=?, min_warehouse_qty=?, cost_price=?, sell_price=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+        ).bind(sku, name, category, stockCategory, color, unit, minBranch, minWarehouse, costPrice, sellPrice, notes, id).run();
       } catch {
         return json({ error: "كود الصنف (SKU) مستخدم لصنف آخر" }, 409);
       }
@@ -423,8 +426,8 @@ export async function handleApiRequest(request, env) {
 
     try {
       const res = await db.prepare(
-        "INSERT INTO items(sku, name, category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
-      ).bind(sku, name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
+        "INSERT INTO items(sku, name, category, stock_category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+      ).bind(sku, name, category, stockCategory, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
       const newId = Number(res.meta?.last_row_id || 0);
       if (newId) { const catalogCategory = category === "قماش تنجيد" || category === "تنجيد" ? "تنجيد" : category === "كارتلات" ? "كارتلات" : "ستاير"; await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,catalogCategory,user.id,user.name).run(); }
       if (newId && initialLengthTotalCm > 0) {
@@ -467,7 +470,9 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/items/import") {
     if (!isFullManager) return json({ error: "الاستيراد متاح للإدارة فقط" }, 403);
     const body = await request.json().catch(() => ({}));
-    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 500) : [];
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 5000) : [];
+    const stockCategory = clean(body.stock_category || '', 30);
+    if (!['full_rolls','cartelas','cut_fabric'].includes(stockCategory)) return json({error:'اختر فئة المخزون قبل الاستيراد'},400);
     let created = 0;
     let updated = 0;
     for (const r of rows) {
@@ -486,13 +491,13 @@ export async function handleApiRequest(request, env) {
       const sellPrice = Math.max(0, num(r.sell_price, 0));
       if (existing) {
         await db.prepare(
-          "UPDATE items SET name=?, category=?, color=?, unit=?, branch_qty=?, warehouse_qty=?, min_branch_qty=?, min_warehouse_qty=?, cost_price=?, sell_price=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
-        ).bind(name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, existing.id).run();
+          "UPDATE items SET name=?, category=?, stock_category=?, color=?, unit=?, branch_qty=?, warehouse_qty=?, min_branch_qty=?, min_warehouse_qty=?, cost_price=?, sell_price=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+        ).bind(name, category, stockCategory, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, existing.id).run();
         updated++;
       } else {
         await db.prepare(
-          "INSERT INTO items(sku, name, category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
-        ).bind(sku, name, category, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice).run();
+          "INSERT INTO items(sku, name, category, stock_category, color, unit, branch_qty, warehouse_qty, min_branch_qty, min_warehouse_qty, cost_price, sell_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+        ).bind(sku, name, category, stockCategory, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice).run();
         created++;
       }
     }
