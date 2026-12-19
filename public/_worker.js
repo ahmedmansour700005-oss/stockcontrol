@@ -735,7 +735,8 @@ export async function handleApiRequest(request, env) {
   if (request.method === "GET" && path === "/api/warehouse/lots") {
     const lots=(await db.prepare("SELECT l.*,i.name AS item_name,i.sku,i.color FROM warehouse_lots l JOIN items i ON i.id=l.item_id ORDER BY l.id DESC LIMIT 500").all()).results||[];
     const events=(await db.prepare("SELECT e.*,i.name AS item_name,i.sku FROM warehouse_events e JOIN items i ON i.id=e.item_id ORDER BY e.id DESC LIMIT 500").all()).results||[];
-    return json({lots,events});
+    const cartelaLoans=(await db.prepare("SELECT l.*,i.name AS item_name,i.sku,i.color FROM warehouse_cartela_loans l JOIN items i ON i.id=l.item_id WHERE l.status='out' ORDER BY l.id DESC LIMIT 500").all()).results||[];
+    return json({lots,events,cartelaLoans});
   }
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
     if(!["admin","warehouse","stock_manager"].includes(user.role)) return json({error:"غير مصرح"},403);
@@ -760,16 +761,35 @@ export async function handleApiRequest(request, env) {
     {const added=type==="fabric_roll"?cm/100:qty,before=num(item.warehouse_qty),after=num(before+added);await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,itemId).run();await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(itemId,added,item.branch_qty,item.branch_qty,before,after,"إذن "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();}
     return json({ok:true,id:lot});
   }
+
   if (request.method === "POST" && path === "/api/warehouse/outbound") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
-    const b=await request.json().catch(()=>({})), id=Number(b.lot_id||0), qty=num(b.quantity,NaN), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10);
+    if(!["admin","warehouse","stock_manager"].includes(user.role))return json({error:"صرف الكارتلات من صلاحية مسؤول المخزون فقط"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),qty=Math.floor(num(b.quantity,0)),sales=clean(b.salesperson,100),permit=clean(b.permission_no,80),date=clean(b.movement_date,10);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();
-    if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate))return json({error:"الكمية أو رقم الإذن أو السيلز أو التاريخ غير صحيح"},400);
-    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item||num(item.warehouse_qty)<qty)return json({error:"رصيد المخزن غير كافٍ"},400);
+    if(!lot||!["commercial_cartela","consumer_cartela"].includes(lot.stock_type)||qty<1||qty>num(lot.quantity)||!VALID_SALESPEOPLE.has(sales)||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))return json({error:"حدد كارتلة وكمية صحيحة والسيلز والتاريخ"},400);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item||num(item.warehouse_qty)<qty)return json({error:"رصيد المخزن غير كافٍ"},409);
     await db.prepare("UPDATE warehouse_lots SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,id).run();
     await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,item.id).run();
-    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'outbound',?,?,?,?,?,?,?)").bind(id,item.id,qty,permit,sales,user.id,user.name,clean(b.note,300),movementDate).run();
-    await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'sale_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,qty,item.branch_qty,item.branch_qty,item.warehouse_qty,item.warehouse_qty-qty,"إذن صرف "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();return json({ok:true});
+    await db.prepare("INSERT INTO warehouse_cartela_loans(lot_id,item_id,quantity,salesperson,permission_no,issued_by_id,issued_by_name,issued_date) VALUES(?,?,?,?,?,?,?,?)").bind(id,item.id,qty,sales,permit,user.id,user.name,date).run();
+    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'outbound',?,?,?,?,?,?,?)").bind(id,item.id,qty,permit,sales,user.id,user.name,"كارتلة خرجت مع السيلز",date).run();
+    await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'sale_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,qty,item.branch_qty,item.branch_qty,item.warehouse_qty,item.warehouse_qty-qty,"كارتلة خرجت مع "+sales,user.email,user.name,permit,sales,date).run();
+    return json({ok:true});
+  }
+  if (request.method === "POST" && path === "/api/warehouse/cartela-return") {
+    if(!["admin","warehouse","stock_manager"].includes(user.role))return json({error:"إرجاع الكارتلات للمخزون من صلاحية مسؤول المخزون فقط"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),date=clean(b.returned_date,10);
+    const loan=await db.prepare("SELECT * FROM warehouse_cartela_loans WHERE id=? AND status='out'").bind(id).first();
+    if(!loan)return json({error:"الكارتلة غير موجودة ضمن الكارتلات الخارجة أو تم إرجاعها بالفعل"},404);
+    if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))return json({error:"تاريخ الرجوع غير صحيح"},400);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(loan.item_id).first();
+    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(loan.lot_id).first();
+    if(!item||!lot)return json({error:"بيانات الكارتلة غير مكتملة"},409);
+    await db.prepare("UPDATE warehouse_lots SET quantity=quantity+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(loan.quantity,loan.lot_id).run();
+    await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(loan.quantity,loan.item_id).run();
+    await db.prepare("UPDATE warehouse_cartela_loans SET status='returned',returned_by_id=?,returned_by_name=?,returned_date=? WHERE id=? AND status='out'").bind(user.id,user.name,date,id).run();
+    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'return',?,?,?,?,?,?,?)").bind(loan.lot_id,loan.item_id,loan.quantity,loan.permission_no,loan.salesperson,user.id,user.name,"إرجاع كارتلة من السيلز "+loan.salesperson,date).run();
+    await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,loan.quantity,item.branch_qty,item.branch_qty,item.warehouse_qty,item.warehouse_qty+loan.quantity,"رجوع كارتلة من "+loan.salesperson,user.email,user.name,loan.permission_no,loan.salesperson,date).run();
+    return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/warehouse/cut-item") {
     if(!["admin","warehouse","stock_manager"].includes(user.role))return json({error:"غير مصرح"},403);
