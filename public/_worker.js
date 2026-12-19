@@ -602,6 +602,7 @@ export async function handleApiRequest(request, env) {
           const lot=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','استيراد Excel','',0,?,?,?)").bind(itemId,lengthCm,user.id,user.name).run();
           const lotId=Number(lot.meta?.last_row_id||0);
           await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'استيراد Excel','',?,?,?)").bind(lotId,itemId,lengthCm,user.id,user.name,'رصيد مستورد من ملف Excel').run();
+          await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(lengthCm/100,itemId).run();
         } else {
           const lot=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'استيراد Excel','',?,0,?,?)").bind(itemId,stockType,qty,user.id,user.name).run();
           const lotId=Number(lot.meta?.last_row_id||0);
