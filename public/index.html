@@ -130,6 +130,7 @@
 
       <div class="tabs">
         <button type="button" class="secondary active" data-tab="warehouse">📦 المخزن</button>
+        <button type="button" class="secondary" data-tab="cartelaOut">📤 الكارتلات الخارجة</button>
         <button type="button" class="secondary" data-tab="returns">↩️ المرتجعات</button>
         <button type="button" class="secondary" data-tab="stands">🗂️ Showroom — الأستاندات</button>
         <button type="button" class="secondary hidden" id="auditTabBtn" data-tab="audit">🧾 سجل التدقيق</button>
@@ -257,9 +258,10 @@
         <div><label>رقم الإذن</label><input id="whPermit" required></div><div><label>السيلز</label><select id="whSales"></select></div>
         <div id="whQtyWrap"><label>الكمية</label><input id="whQty" type="number" min="0" step="0.01"></div><div id="whLengthMWrap"><label>المتر</label><input id="whLengthM" type="number" min="0" step="1" value="0"></div><div id="whLengthCmWrap"><label>السنتيمتر (0–99)</label><input id="whLengthCm" type="number" min="0" max="99" step="1" value="0"></div><div><label>تاريخ الحركة</label><input id="whDate" type="date"></div>
         <div><button id="whInbound" type="button" class="success">تسجيل العملية</button></div></div>
-        <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>الكارتلات الخارجة مع السيلز</h3><div class="table-wrap"><table><thead><tr><th>الكارتلة</th><th>الكمية</th><th>السيلز</th><th>رقم الإذن</th><th>تاريخ الخروج</th><th>مسؤول الصرف</th><th>إجراء</th></tr></thead><tbody id="cartelaLoansBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th><th>إجراء</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>الصنف</th><th>النوع</th><th>الإذن</th><th>السيلز</th><th>التاريخ</th><th>الرصيد</th><th>إجراء</th></tr></thead><tbody id="warehouseLotsBody"></tbody></table></div><h3>سجل كل حركات المخزن</h3><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>الحركة</th><th>الكمية / الطول</th><th>رقم الإذن</th><th>السيلز</th><th>المسؤول</th><th>إجراء</th></tr></thead><tbody id="warehouseEventsBody"></tbody></table></div>
       </section>
-      <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 12 استاند</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
+<section id="tabCartelaOut" class="card hidden"><h3 style="margin-top:0">الكارتلات الخارجة مع السيلز</h3><p class="muted">كل كارتلة خرجت من المخزن، مع اسم السيلز وتاريخ الخروج. مسؤول المخزون يؤكد الاستلام عند رجوعها.</p><div class="table-wrap"><table><thead><tr><th>الكارتلة</th><th>الكمية</th><th>السيلز</th><th>رقم الإذن</th><th>تاريخ الخروج</th><th>مسؤول الصرف</th><th>إجراء</th></tr></thead><tbody id="cartelaLoansBody"></tbody></table></div></section>
+            <section id="tabStands" class="card hidden"><div class="row" style="justify-content:space-between"><h3>Showroom — 12 استاند</h3><button type="button" class="secondary hidden" id="cartelaCatalogBtn">⬆️ استيراد كارتلات Excel</button></div>
         <div id="standConfigPanel" class="hidden" style="margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px"><h4 style="margin:0 0 10px">تخصيص أنواع الأستاندات — الأدمن فقط</h4><div id="standTypeSettings" class="form-grid"></div><button type="button" class="success" id="saveStandTypes" style="margin-top:10px">حفظ تقسيم الأستاندات</button></div><div class="form-grid"><div><label>ابحث عن اسم الكارتلة من الكتالوج أو اكتب اسمًا جديدًا</label><input id="standName" list="cartelaCatalogOptions" placeholder="ابحث عن كارتلة..."><datalist id="cartelaCatalogOptions"></datalist></div><div><label>النوع</label><select id="standType"><option value="cardboard">كرتون</option><option value="leather">جلد</option></select></div>
         <div><label>لون الهيد</label><select id="standHead"><option value="cream">كريمي</option><option value="brown">بني</option><option value="black">أسود</option></select></div>
         <div><label>الستاند</label><select id="standNo"><option value="1">1 — ستاير خفيف</option><option value="2">2 — ستاير تقيل</option><option value="3">3 — حرير</option><option value="4">4 — حرير</option><option value="5">5 — تنجيد</option><option value="6">6 — تنجيد</option><option value="7">7 — تنجيد</option><option value="8">8 — تنجيد</option><option value="9">9 — تنجيد</option><option value="10">10 — تنجيد</option><option value="11">11 — كوشن تنجيد</option></select></div>
@@ -516,11 +518,12 @@
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
       document.querySelectorAll("[data-tab]").forEach(btn => {
         const tab=btn.dataset.tab;
-        const allowed=isStockManager || (tab==="warehouse"&&state.user.role==="warehouse") || (tab==="returns"&&canManageReturns) || (tab==="stands"&&isShowroomStaff);
+        const allowed=isStockManager || ((tab==="warehouse"||tab==="cartelaOut")&&state.user.role==="warehouse") || (tab==="returns"&&canManageReturns) || (tab==="stands"&&isShowroomStaff);
         btn.classList.toggle("hidden",!allowed);
       });
       $("tabStock").classList.toggle("hidden",!canManageStock);
       $("tabWarehouse").classList.toggle("hidden",!canManageStock);
+      $("tabCartelaOut").classList.toggle("hidden",!canManageStock);
       $("tabReturns").classList.toggle("hidden",!canManageReturns);
       $("tabStands").classList.toggle("hidden",!canManageShowroom);
       $("tabAudit").classList.toggle("hidden",!isAdmin);
@@ -765,6 +768,7 @@
       state.tab = btn.dataset.tab;
       document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b === btn));
       $("tabStock").classList.toggle("hidden", state.tab !== "warehouse");
+      $("tabCartelaOut").classList.toggle("hidden", state.tab !== "cartelaOut");
       $("tabMovements").classList.toggle("hidden", state.tab !== "warehouse"); $("tabWarehouse").classList.toggle("hidden",state.tab!=="warehouse"); $("tabStands").classList.toggle("hidden",state.tab!=="stands");
       $("tabUsers").classList.toggle("hidden", state.tab !== "users");
       $("tabShowroom").classList.add("hidden");
