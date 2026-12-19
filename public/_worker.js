@@ -716,7 +716,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "GET" && path === "/api/showroom") {
-    const rows = (await db.prepare("SELECT c.*, i.name AS item_name, i.warehouse_qty, i.unit FROM cartelas c LEFT JOIN items i ON i.sku=c.linked_sku ORDER BY c.updated_at DESC, c.id DESC").all()).results || [];
+    const rows = (await db.prepare("SELECT id,code,title,category,stand_location,colors_count,status,notes,updated_at FROM cartelas ORDER BY updated_at DESC, id DESC").all()).results || [];
     return json({ cartelas: rows });
   }
 
@@ -726,13 +726,9 @@ export async function handleApiRequest(request, env) {
     const id = Number(b.id || 0), code = clean(b.code, 60).toUpperCase(), title = clean(b.title, 160);
     const status = clean(b.status || "active", 30);
     if (!code || !title || !["active","updating","needs_refill","with_client","archived"].includes(status)) return json({error:"بيانات الكارتلة غير مكتملة"},400);
-    if (b.linked_sku) {
-      const item = await db.prepare("SELECT id FROM items WHERE sku=?").bind(clean(b.linked_sku,60).toUpperCase()).first();
-      if (!item) return json({error:"كود الصنف المرتبط غير موجود"},400);
-    }
     try {
-      if (id) await db.prepare("UPDATE cartelas SET code=?,title=?,category=?,linked_sku=?,stand_location=?,colors_count=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(code,title,clean(b.category||"ستائر",60),clean(b.linked_sku,60).toUpperCase(),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400),id).run();
-      else await db.prepare("INSERT INTO cartelas(code,title,category,linked_sku,stand_location,colors_count,status,notes) VALUES(?,?,?,?,?,?,?,?)").bind(code,title,clean(b.category||"ستائر",60),clean(b.linked_sku,60).toUpperCase(),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400)).run();
+      if (id) await db.prepare("UPDATE cartelas SET code=?,title=?,category=?,linked_sku='',stand_location=?,colors_count=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(code,title,clean(b.category||"ستائر",60),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400),id).run();
+      else await db.prepare("INSERT INTO cartelas(code,title,category,linked_sku,stand_location,colors_count,status,notes) VALUES(?,?,?,'',?,?,?,?)").bind(code,title,clean(b.category||"ستائر",60),clean(b.stand_location,80),Math.max(0,Math.floor(num(b.colors_count))),status,clean(b.notes,400)).run();
     } catch { return json({error:"كود الكارتلة مستخدم بالفعل"},409); }
     await audit(id ? "update" : "create", "cartela", id || code, title);
     return json({ok:true});
