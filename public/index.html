@@ -896,7 +896,8 @@
     $("stocktakeForm").onsubmit=async e=>{e.preventDefault();try{const r=await api("/api/stocktake",{item_id:Number($("stocktakeItem").value),counted_qty:Number($("stocktakeQty").value),reason:$("stocktakeReason").value});notify("تم تسجيل الجرد. الفرق "+r.variance+"، ولن يتغير الرصيد قبل الاعتماد.");$("stocktakeForm").reset();await loadStocktake();}catch(err){notify(err.message);}};
     $("stocktakeBody").onclick=async e=>{const b=e.target.closest("[data-stocktake]");if(!b)return;if(!confirm(b.dataset.decision==="approve"?"اعتماد الجرد وتعديل الرصيد؟":"رفض الجرد؟"))return;try{await api("/api/stocktake/review",{id:Number(b.dataset.stocktake),decision:b.dataset.decision,note:prompt("ملاحظة (اختياري)")||""});notify("تمت مراجعة الجرد");await loadDashboard();await loadStocktake();}catch(err){notify(err.message);}};
     $("backupBtn").onclick=()=>window.open("/api/backup","_blank");
-\n    $("passBtn").onclick = () => {
+
+    $("passBtn").onclick = () => {
       openModal(`
         <h3 style="margin-top:0">تغيير كلمة المرور</h3>
         <form id="passForm" style="display:grid;gap:12px">
