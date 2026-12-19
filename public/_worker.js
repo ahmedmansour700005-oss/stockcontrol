@@ -305,7 +305,8 @@ export async function handleApiRequest(request, env) {
   const showroomPaths = ["/api/showroom","/api/showroom/stands","/api/showroom/stands/save","/api/showroom/stands/remove","/api/showroom/stands/return","/api/showroom/stands/types"];
   const stockPaths = ["/api/warehouse/lots","/api/warehouse/inbound","/api/warehouse/outbound","/api/warehouse/cut","/api/returns","/api/movements/create","/api/items","/api/catalog"];
   if (!isFullManager && showroomPaths.some(p => path === p || path.startsWith(p + "/")) && user.role !== "showroom") return json({error:"هذا القسم مخصص لمسؤولي الأستاندات والـShowroom"},403);
-  if (!isFullManager && stockPaths.some(p => path === p || path.startsWith(p + "/")) && user.role !== "warehouse") return json({error:"هذا القسم مخصص لمسؤولي المخزون"},403);
+  const isSharedCatalogRead = request.method === "GET" && path === "/api/catalog";
+  if (!isFullManager && !isSharedCatalogRead && stockPaths.some(p => path === p || path.startsWith(p + "/")) && user.role !== "warehouse") return json({error:"هذا القسم مخصص لمسؤولي المخزون"},403);
 
   if (request.method === "POST" && path === "/api/change-password") {
     const body = await request.json().catch(() => ({}));
