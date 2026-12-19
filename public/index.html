@@ -142,7 +142,7 @@
       </div>
 
       
-      <section id="tabManagement" class="card hidden"><h3>لوحة متابعة الإدارة</h3><div id="managementKpis" class="grid"></div><h3>تنبيهات المخزون</h3><div class="table-wrap"><table><thead><tr><th>الصنف</th><th>الكود</th><th>رصيد الفرع</th><th>حد الفرع</th><th>رصيد المخزن</th><th>حد المخزن</th></tr></thead><tbody id="managementAlerts"></tbody></table></div></section>
+      <section id="tabManagement" class="card hidden"><h3>لوحة متابعة الإدارة</h3><div id="managementKpis" class="grid"></div><h3>تنبيهات المخزون</h3><div class="table-wrap"><table><thead><tr><th>الصنف</th><th>الكود</th><th>رصيد الفرع</th><th>حالة الفرع</th><th>رصيد المخزن</th><th>حالة المخزن</th></tr></thead><tbody id="managementAlerts"></tbody></table></div></section>
       <section id="tabStocktake" class="card hidden"><h3>الجرد والتسويات</h3><form id="stocktakeForm" class="form-grid"><div><label>الصنف</label><select id="stocktakeItem"></select></div><div><label>الرصيد الفعلي بالمخزن</label><input id="stocktakeQty" type="number" min="0" step="0.01" required></div><div><label>سبب الجرد</label><input id="stocktakeReason" required></div><div><button class="success" type="submit">تسجيل للمراجعة</button></div></form><div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>الصنف</th><th>النظام</th><th>الفعلي</th><th>الفرق</th><th>السبب</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody id="stocktakeBody"></tbody></table></div></section>
       <section id="tabReports" class="card hidden"><h3>تقرير حركة الموظفين</h3><div class="table-wrap"><table><thead><tr><th>الموظف</th><th>الحركات</th><th>وارد</th><th>صرف وتحويل</th><th>آخر نشاط</th></tr></thead><tbody id="staffReportBody"></tbody></table></div><h3>الكارتلات حسب السيلز</h3><div class="table-wrap"><table><thead><tr><th>السيلز</th><th>عدد الخروج</th><th>الكمية</th><th>بالخارج</th></tr></thead><tbody id="salesReportBody"></tbody></table></div></section>
       <section id="tabStock" class="card hidden">
@@ -633,7 +633,7 @@
           <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","كارتلات","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
           <div><label>اللون</label><input id="mColor" value="${esc(x.color)}"></div>
           <div><label>الوحدة</label><select id="mUnit">${["متر","رول","قطعة"].map(u => `<option value="${u}" ${x.unit===u?"selected":""}>${u}</option>`).join("")}</select></div>
-          ${item ? `<div><label>الحد الأدنى بالفرع</label><input id="mMinB" type="number" step="0.01" min="0" value="${x.min_branch_qty}"></div><div><label>الحد الأدنى بالمخزن</label><input id="mMinW" type="number" step="0.01" min="0" value="${x.min_warehouse_qty}"></div>` : `<div style="grid-column:1/-1;border:1px solid var(--border);border-radius:10px;padding:12px"><strong>الرصيد الافتتاحي بالمخزن</strong><div id="mInitialRollFields" class="form-grid" style="margin-top:8px"><div><label>المتر</label><input id="mInitialM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمتر (0–99)</label><input id="mInitialCm" type="number" min="0" max="99" step="1" value="0"></div></div><div id="mInitialQtyFields" class="form-grid hidden" style="margin-top:8px"><div><label>عدد القطع / الكارتلات</label><input id="mInitialQty" type="number" min="0" step="1" value="0"></div></div><div class="muted">الأتواب بالمتر والسم، والكارتلات وقماش التقطيع بالعدد.</div></div>`}
+          ${item ? `` : `<div style="grid-column:1/-1;border:1px solid var(--border);border-radius:10px;padding:12px"><strong>الرصيد الافتتاحي بالمخزن</strong><div id="mInitialRollFields" class="form-grid" style="margin-top:8px"><div><label>المتر</label><input id="mInitialM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمتر (0–99)</label><input id="mInitialCm" type="number" min="0" max="99" step="1" value="0"></div></div><div id="mInitialQtyFields" class="form-grid hidden" style="margin-top:8px"><div><label>عدد القطع / الكارتلات</label><input id="mInitialQty" type="number" min="0" step="1" value="0"></div></div><div class="muted">الأتواب بالمتر والسم، والكارتلات وقماش التقطيع بالعدد.</div></div>`}
 
           <div style="grid-column:1/-1"><label>ملاحظات</label><input id="mNotes" value="${esc(x.notes)}"></div>
           <div class="row" style="grid-column:1/-1;justify-content:flex-end;margin-top:6px">
@@ -660,8 +660,8 @@
             initial_length_m: item ? 0 : Number($("mInitialM")?.value || 0),
             initial_length_cm: item ? 0 : Number($("mInitialCm")?.value || 0),
             initial_quantity: item ? 0 : Number($("mInitialQty")?.value || 0),
-            min_branch_qty: item ? Number($("mMinB").value || 0) : 10,
-            min_warehouse_qty: item ? Number($("mMinW").value || 0) : 20,
+            min_branch_qty: 0,
+            min_warehouse_qty: 0,
             notes: $("mNotes").value
           });
           closeModal();
@@ -931,7 +931,7 @@
       const r=await api("/api/management/overview"),t=r.totals;
       const cards=[["الأصناف",t.items],["رصيد الفرع",t.branch],["رصيد المخزن",t.warehouse],["كارتلات بالخارج",t.outCartelas],["حركات اليوم",t.movementsToday],["مرتجعات معلقة",t.pendingReturns],["جرد بانتظار الاعتماد",t.pendingStocktakes],["كارتلات متأخرة",t.overdueCartelas]];
       $("managementKpis").innerHTML=cards.map(x=>'<div class="kpi"><small>'+esc(x[0])+'</small><strong>'+esc(x[1])+'</strong></div>').join("");
-      $("managementAlerts").innerHTML=r.lowStock.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.sku)+'</td><td>'+esc(x.branch_qty)+'</td><td>'+esc(x.min_branch_qty)+'</td><td>'+esc(x.warehouse_qty)+'</td><td>'+esc(x.min_warehouse_qty)+'</td></tr>').join("")||'<tr><td colspan="6">لا توجد نواقص</td></tr>';
+      $("managementAlerts").innerHTML=r.lowStock.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.sku)+'</td><td>'+esc(x.branch_qty)+'</td><td>'+(Number(x.branch_qty)<=0?'ناقص':'متوفر')+'</td><td>'+esc(x.warehouse_qty)+'</td><td>'+(Number(x.warehouse_qty)<=0?'ناقص':'متوفر')+'</td></tr>').join("")||'<tr><td colspan="6">لا توجد نواقص</td></tr>';
     }
     async function loadStocktake(){
       $("stocktakeItem").innerHTML=state.items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' — '+esc(x.sku)+'</option>').join("");
