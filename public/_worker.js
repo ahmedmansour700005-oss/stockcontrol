@@ -435,6 +435,12 @@ export async function handleApiRequest(request, env) {
     const duplicate=candidates.find(x=>Number(x.id)!==id&&normalizeArabicKey(x.name)===keyName&&normalizeArabicKey(x.color)===keyColor&&normalizeArabicKey(x.category)===keyCategory);
     if(!id&&duplicate){
       const addQty=stockCategory==='full_rolls'?initialLengthTotalCm/100:Math.max(0,num(body.initial_quantity,0));
+      if(stockCategory!=="full_rolls"&&addQty>0){
+        const lotType=stockCategory==="cartelas"?"commercial_cartela":"cut_return";
+        const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'إضافة على صنف موجود','',?,0,?,?)").bind(duplicate.id,lotType,addQty,user.id,user.name).run();
+        const lotId=Number(lr.meta?.last_row_id||0);
+        await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,0,'إضافة على صنف موجود','',?,?,?)").bind(lotId,duplicate.id,addQty,user.id,user.name,"زيادة رصيد على الصنف الموجود").run();
+      }
       if(stockCategory==='full_rolls'&&initialLengthTotalCm>0){
         const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','إضافة على صنف موجود','',0,?,?,?)").bind(duplicate.id,initialLengthTotalCm,user.id,user.name).run();
         const lotId=Number(lr.meta?.last_row_id||0);
@@ -791,9 +797,10 @@ export async function handleApiRequest(request, env) {
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(loan.item_id).first();
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(loan.lot_id).first();
     if(!item||!lot)return json({error:"بيانات الكارتلة غير مكتملة"},409);
+    const marked=await db.prepare("UPDATE warehouse_cartela_loans SET status='returned',returned_by_id=?,returned_by_name=?,returned_date=? WHERE id=? AND status='out'").bind(user.id,user.name,date,id).run();
+    if(Number(marked.meta?.changes||0)!==1)return json({error:"تم تسجيل رجوع الكارتلة بالفعل"},409);
     await db.prepare("UPDATE warehouse_lots SET quantity=quantity+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(loan.quantity,loan.lot_id).run();
     await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(loan.quantity,loan.item_id).run();
-    await db.prepare("UPDATE warehouse_cartela_loans SET status='returned',returned_by_id=?,returned_by_name=?,returned_date=? WHERE id=? AND status='out'").bind(user.id,user.name,date,id).run();
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'return',?,?,?,?,?,?,?)").bind(loan.lot_id,loan.item_id,loan.quantity,loan.permission_no,loan.salesperson,user.id,user.name,"إرجاع كارتلة من السيلز "+loan.salesperson,date).run();
     await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,loan.quantity,item.branch_qty,item.branch_qty,item.warehouse_qty,item.warehouse_qty+loan.quantity,"رجوع كارتلة من "+loan.salesperson,user.email,user.name,loan.permission_no,loan.salesperson,date).run();
     return json({ok:true});
