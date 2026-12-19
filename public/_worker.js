@@ -408,7 +408,7 @@ export async function handleApiRequest(request, env) {
     if (initialLengthCm > 99) return json({ error: "السنتيمترات يجب أن تكون من 0 إلى 99" }, 400);
     const initialLengthTotalCm = initialLengthM * 100 + initialLengthCm;
     const hasInitialLength = body.initial_length_m !== undefined || body.initial_length_cm !== undefined;
-    const warehouseQty = hasInitialLength ? initialLengthTotalCm / 100 : Math.max(0, num(body.warehouse_qty, 0));
+    const warehouseQty = stockCategory === "full_rolls" ? (hasInitialLength ? initialLengthTotalCm / 100 : Math.max(0,num(body.warehouse_qty,0))) : Math.max(0,num(body.initial_quantity,body.warehouse_qty||0));
     const minBranch = Math.max(0, num(body.min_branch_qty, 10));
     const minWarehouse = Math.max(0, num(body.min_warehouse_qty, 20));
     const costPrice = Math.max(0, num(body.cost_price, 0));
@@ -454,6 +454,12 @@ export async function handleApiRequest(request, env) {
       ).bind(sku, name, category, stockCategory, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
       const newId = Number(res.meta?.last_row_id || 0);
       if (newId) { const catalogCategory = category === "قماش تنجيد" || category === "تنجيد" ? "تنجيد" : category === "كارتلات" ? "كارتلات" : "ستاير"; await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,catalogCategory,user.id,user.name).run(); }
+      if (newId && stockCategory !== "full_rolls" && warehouseQty > 0) {
+        const lotType=stockCategory==="cartelas"?"commercial_cartela":"cut_return";
+        const lotResult=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'رصيد افتتاحي','',?,0,?,?)").bind(newId,lotType,warehouseQty,user.id,user.name).run();
+        const lotId=Number(lotResult.meta?.last_row_id||0);
+        await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,0,'رصيد افتتاحي','',?,?,?)").bind(lotId,newId,warehouseQty,user.id,user.name,"رصيد افتتاحي عند إنشاء الصنف").run();
+      }
       if (newId && initialLengthTotalCm > 0) {
         const lotResult = await db.prepare(
           "INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','رصيد افتتاحي','',0,?,?,?)"
@@ -751,7 +757,7 @@ export async function handleApiRequest(request, env) {
         const catRow=await db.prepare("SELECT category FROM fabric_catalog WHERE name=? ORDER BY CASE category WHEN 'تنجيد' THEN 1 WHEN 'ستاير' THEN 2 ELSE 3 END LIMIT 1").bind(itemName).first();
         const catalogCategory=catRow?.category || (type.includes("cartela")?"كارتلات":"ستاير");
         const category=catalogCategory==="تنجيد"?"قماش تنجيد":catalogCategory==="كارتلات"?"كارتلات":"ستائر", sku="WH-"+Date.now().toString(36).toUpperCase();
-        const made=await db.prepare("INSERT INTO items(sku,name,category,unit,branch_qty,warehouse_qty) VALUES(?,?,?,?,0,0)").bind(sku,itemName,category,category==="كارتلات"?"قطعة":"متر").run();
+        const made=await db.prepare("INSERT INTO items(sku,name,category,stock_category,unit,branch_qty,warehouse_qty) VALUES(?,?,?,?,?,0,0)").bind(sku,itemName,category,type.includes("cartela")?"cartelas":type==="cut_return"?"cut_fabric":"full_rolls",category==="كارتلات"?"قطعة":"متر").run();
         itemId=Number(made.meta?.last_row_id||0); item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
         await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(itemName,catalogCategory,user.id,user.name).run();
       } else itemId=item.id;
