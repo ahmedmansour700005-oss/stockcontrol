@@ -883,7 +883,7 @@ export async function handleApiRequest(request, env) {
     return json({ok:true,remaining_cm:Math.round(after*100)});
   }
   if (request.method === "POST" && path === "/api/warehouse/cut") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type='fabric_roll'").bind(id).first();
     if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate))return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
@@ -938,7 +938,7 @@ export async function handleApiRequest(request, env) {
     return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1));
     if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||!Number.isInteger(stand)||stand<1||stand>12||qty<1)return json({error:"راجع اسم الكارتلة والنوع والهيد والستاند والكمية"},400);
     const pos=await db.prepare("SELECT COALESCE(MAX(position_no),0)+1 AS next FROM showroom_stand_inventory WHERE stand_no=?").bind(stand).first();
@@ -948,7 +948,7 @@ export async function handleApiRequest(request, env) {
     return json({ok:true,position_no:Number(pos?.next||1)});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),sales=clean(b.salesperson,100),dueAt=clean(b.due_at,40),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
     if(!row||row.status==="outside"||qty<=0||qty>Number(row.quantity)||!VALID_SALESPEOPLE.has(sales)||!dueAt||!Number.isFinite(Date.parse(dueAt))||Date.parse(dueAt)<=Date.now())return json({error:"حدد كارتلة موجودة وكمية واسم السيلز وموعد إرجاع مستقبلي صحيح"},400);
     if(qty===Number(row.quantity)){
@@ -961,7 +961,7 @@ export async function handleApiRequest(request, env) {
     return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/return") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.id||0),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
     if(!row||row.status!=="outside")return json({error:"الكارتلة ليست مسجلة خارج المعرض"},404);
     const existing=await db.prepare("SELECT id FROM showroom_stand_inventory WHERE status='in_stand' AND stand_no=? AND position_no=? AND item_name=? AND cartela_type=? AND head_color=? ORDER BY id LIMIT 1").bind(row.stand_no,row.position_no,row.item_name,row.cartela_type,row.head_color).first();
@@ -995,7 +995,7 @@ export async function handleApiRequest(request, env) {
     return json({ok:true,id:lot});
   }
   if (request.method === "POST" && path === "/api/warehouse/outbound") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.lot_id||0), qty=num(b.quantity,NaN), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();
     if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!sales)return json({error:"الكمية أو بيانات الصرف غير صحيحة"},400);
@@ -1006,7 +1006,7 @@ export async function handleApiRequest(request, env) {
     await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'sale_warehouse',?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,qty,item.branch_qty,item.branch_qty,item.warehouse_qty,item.warehouse_qty-qty,"إذن صرف "+permit+" — "+sales,user.email,user.name).run();return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/warehouse/cut") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type='fabric_roll'").bind(id).first();
     if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!sales)return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
@@ -1018,13 +1018,13 @@ export async function handleApiRequest(request, env) {
     const items=(await db.prepare("SELECT * FROM showroom_stand_inventory ORDER BY stand_no,item_name").all()).results||[];return json({items});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/save") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),name=clean(b.item_name,160),type=clean(b.cartela_type,20),head=clean(b.head_color,20),stand=Number(b.stand_no),qty=Math.floor(num(b.quantity,1));
     if(!name||!["cardboard","leather"].includes(type)||!["cream","brown","black"].includes(head)||stand<1||stand>11||qty<1)return json({error:"راجع بيانات الكارتلة"},400);
     await db.prepare("INSERT INTO showroom_stand_inventory(item_name,cartela_type,head_color,stand_no,quantity,updated_by_id,updated_by_name) VALUES(?,?,?,?,?,?,?)").bind(name,type,head,stand,qty,user.id,user.name).run();await audit("add","showroom_stand",stand,name+" × "+qty);return json({ok:true});
   }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
-    if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),reason=clean(b.reason,200),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
     if(!row||qty<=0||qty>Number(row.quantity)||!reason)return json({error:"حدد الكارتلة والكمية وسبب الإزالة"},400);
     await db.prepare("UPDATE showroom_stand_inventory SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP,updated_by_id=?,updated_by_name=? WHERE id=?").bind(qty,user.id,user.name,id).run();await audit("remove","showroom_stand",id,reason+" — "+qty);return json({ok:true});
