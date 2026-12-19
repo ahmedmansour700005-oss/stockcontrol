@@ -17,6 +17,9 @@ const VALID_ROLES = new Set(["admin", "branch", "warehouse", "showroom", "stock_
 const VALID_SALESPEOPLE = new Set(["عبدالرحمن", "عبدالله", "طارق", "إبراهيم", "محمد", "أحمد"]);
 
 const clean = (v, max = 300) => String(v ?? "").trim().slice(0, max);
+function normalizeArabicKey(value) {
+  return String(value ?? '').normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+}
 const num = (v, fallback = 0) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : fallback;
@@ -134,6 +137,7 @@ export async function ensureSchema(db, env) {
     await db.prepare("CREATE TABLE IF NOT EXISTS salespeople (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_lots (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, stock_type TEXT NOT NULL, permission_no TEXT NOT NULL, salesperson TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, created_by_id INTEGER NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_events (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, event_type TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, permission_no TEXT NOT NULL DEFAULT '', salesperson TEXT NOT NULL DEFAULT '', actor_id INTEGER NOT NULL, actor_name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_cartela_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, quantity INTEGER NOT NULL, salesperson TEXT NOT NULL, permission_no TEXT NOT NULL DEFAULT '', issued_by_id INTEGER NOT NULL, issued_by_name TEXT NOT NULL, issued_date TEXT NOT NULL, returned_by_id INTEGER NOT NULL DEFAULT 0, returned_by_name TEXT NOT NULL DEFAULT '', returned_date TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'out')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, item_name TEXT NOT NULL, cartela_type TEXT NOT NULL, head_color TEXT NOT NULL, stand_no INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 1, updated_by_id INTEGER NOT NULL, updated_by_name TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_types (stand_no INTEGER PRIMARY KEY, stand_type TEXT NOT NULL DEFAULT 'تنجيد', updated_by_name TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     for (const [n,t] of [[1,"ستاير خفيف"],[2,"ستاير تقيل"],[3,"حرير"],[4,"حرير"],[5,"تنجيد"],[6,"تنجيد"],[7,"تنجيد"],[8,"تنجيد"],[9,"تنجيد"],[10,"تنجيد"],[11,"كوشن"],[12,"استاند مجمع"]]) await db.prepare("INSERT OR IGNORE INTO showroom_stand_types(stand_no,stand_type) VALUES(?,?)").bind(n,t).run();
@@ -424,6 +428,24 @@ export async function handleApiRequest(request, env) {
         return json({ error: "كود الصنف (SKU) مستخدم لصنف آخر" }, 409);
       }
       return json({ ok: true, id });
+    }
+
+    const candidates=(await db.prepare('SELECT * FROM items WHERE stock_category=?').bind(stockCategory).all()).results||[];
+    const keyName=normalizeArabicKey(name), keyColor=normalizeArabicKey(color), keyCategory=normalizeArabicKey(category);
+    const duplicate=candidates.find(x=>Number(x.id)!==id&&normalizeArabicKey(x.name)===keyName&&normalizeArabicKey(x.color)===keyColor&&normalizeArabicKey(x.category)===keyCategory);
+    if(!id&&duplicate){
+      const addQty=stockCategory==='full_rolls'?initialLengthTotalCm/100:Math.max(0,num(body.initial_quantity,0));
+      if(stockCategory==='full_rolls'&&initialLengthTotalCm>0){
+        const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','إضافة على صنف موجود','',0,?,?,?)").bind(duplicate.id,initialLengthTotalCm,user.id,user.name).run();
+        const lotId=Number(lr.meta?.last_row_id||0);
+        await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'إضافة على صنف موجود','',?,?,?)").bind(lotId,duplicate.id,initialLengthTotalCm,user.id,user.name,'زيادة رصيد على الصنف الموجود').run();
+      }
+      if(addQty>0){
+        const before=num(duplicate.warehouse_qty),after=Number((before+addQty).toFixed(2));
+        await db.prepare('UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(after,duplicate.id).run();
+        await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, 'زيادة رصيد على صنف موجود', ?, ?)").bind(duplicate.id,addQty,duplicate.branch_qty,duplicate.branch_qty,before,after,user.email,user.name).run();
+      }
+      return json({ok:true,id:Number(duplicate.id),merged:true,message:'الصنف موجود بالفعل؛ تمت إضافة الكمية إلى رصيده'});
     }
 
     try {
