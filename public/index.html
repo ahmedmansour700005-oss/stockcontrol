@@ -589,7 +589,7 @@
           <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","كارتلات","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
           <div><label>اللون</label><input id="mColor" value="${esc(x.color)}"></div>
           <div><label>الوحدة</label><select id="mUnit">${["متر","رول","قطعة"].map(u => `<option value="${u}" ${x.unit===u?"selected":""}>${u}</option>`).join("")}</select></div>
-          ${item ? `<div><label>الحد الأدنى بالفرع</label><input id="mMinB" type="number" step="0.01" min="0" value="${x.min_branch_qty}"></div><div><label>الحد الأدنى بالمخزن</label><input id="mMinW" type="number" step="0.01" min="0" value="${x.min_warehouse_qty}"></div>` : `<div style="grid-column:1/-1;border:1px solid var(--border);border-radius:10px;padding:12px"><strong>الرصيد الافتتاحي بالمخزن</strong><div class="form-grid" style="margin-top:8px"><div><label>المتر</label><input id="mInitialM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمتر (0–99)</label><input id="mInitialCm" type="number" min="0" max="99" step="1" value="0"></div></div><div class="muted">أدخل طول القماش الموجود فعليًا عند إنشاء الصنف. سيتم إنشاء رصيد توب قابل للقص منه لاحقًا.</div></div>`}
+          ${item ? `<div><label>الحد الأدنى بالفرع</label><input id="mMinB" type="number" step="0.01" min="0" value="${x.min_branch_qty}"></div><div><label>الحد الأدنى بالمخزن</label><input id="mMinW" type="number" step="0.01" min="0" value="${x.min_warehouse_qty}"></div>` : `<div style="grid-column:1/-1;border:1px solid var(--border);border-radius:10px;padding:12px"><strong>الرصيد الافتتاحي بالمخزن</strong><div id="mInitialRollFields" class="form-grid" style="margin-top:8px"><div><label>المتر</label><input id="mInitialM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمتر (0–99)</label><input id="mInitialCm" type="number" min="0" max="99" step="1" value="0"></div></div><div id="mInitialQtyFields" class="form-grid hidden" style="margin-top:8px"><div><label>عدد القطع / الكارتلات</label><input id="mInitialQty" type="number" min="0" step="1" value="0"></div></div><div class="muted">الأتواب بالمتر والسم، والكارتلات وقماش التقطيع بالعدد.</div></div>`}
 
           <div style="grid-column:1/-1"><label>ملاحظات</label><input id="mNotes" value="${esc(x.notes)}"></div>
           <div class="row" style="grid-column:1/-1;justify-content:flex-end;margin-top:6px">
@@ -599,6 +599,7 @@
         </form>
       `);
       $("mCancel").onclick = closeModal;
+      const updateInitialFields=()=>{const rolls=$("mStockCategory").value==="full_rolls";$("mInitialRollFields").classList.toggle("hidden",!rolls);$("mInitialQtyFields").classList.toggle("hidden",rolls);}; $("mStockCategory").onchange=updateInitialFields; updateInitialFields();
       $("mCatalogSearch").onchange = () => { const hit=(state.catalog||[]).find(c=>c.name.toLocaleLowerCase() === $("mCatalogSearch").value.trim().toLocaleLowerCase()); if(hit){ $("mName").value=hit.name; $("mCat").value=hit.category==="تنجيد"?"قماش تنجيد":hit.category==="ستاير"?"ستائر":"كارتلات"; } };
       $("itemModalForm").onsubmit = async e => {
         e.preventDefault();
@@ -614,6 +615,7 @@
             branch_qty: item ? item.branch_qty : 0,
             initial_length_m: item ? 0 : Number($("mInitialM")?.value || 0),
             initial_length_cm: item ? 0 : Number($("mInitialCm")?.value || 0),
+            initial_quantity: item ? 0 : Number($("mInitialQty")?.value || 0),
             min_branch_qty: item ? Number($("mMinB").value || 0) : 10,
             min_warehouse_qty: item ? Number($("mMinW").value || 0) : 20,
             notes: $("mNotes").value
