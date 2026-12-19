@@ -534,8 +534,10 @@
       $("tabCartelaOut").classList.toggle("hidden",!canManageStock);
       $("tabReturns").classList.toggle("hidden",!canManageReturns);
       $("tabStands").classList.toggle("hidden",!canManageShowroom);
-      $("tabAudit").classList.toggle("hidden",!isAdmin);
+      $("tabAudit").classList.toggle("hidden",!isStockManager);
       $("tabUsers").classList.toggle("hidden",!isAdmin);
+      ["managementTabBtn","stocktakeTabBtn","reportsTabBtn"].forEach(id=>$(id).classList.toggle("hidden",!isStockManager));
+      $("backupBtn").classList.toggle("hidden",!isAdmin);
       $("addItemBtn").classList.toggle("hidden", !canManageStock);
       $("importCsvLabel").classList.toggle("hidden", !isStockManager);
       $("exportCsvBtn").classList.toggle("hidden", !isStockManager);
@@ -548,7 +550,7 @@
       renderUsers();
       $("addCartelaBtn").classList.toggle("hidden", !canManageShowroom);
       $("cartelaCatalogBtn").classList.toggle("hidden", !isStockManager);
-      $("auditTabBtn").classList.toggle("hidden", !isAdmin);
+      $("auditTabBtn").classList.toggle("hidden", !isStockManager);
       renderShowroom();
       renderReturns();
       renderAudit();
@@ -875,9 +877,6 @@
     };
 
 
-    const managerExtras=["admin","stock_manager"].includes(state.user?.role);
-    ["managementTabBtn","stocktakeTabBtn","reportsTabBtn"].forEach(id=>$(id).classList.toggle("hidden",!managerExtras));
-    $("backupBtn").classList.toggle("hidden",state.user?.role!=="admin");
     async function loadManagementExtras(){
       const r=await api("/api/management/overview"),t=r.totals;
       const cards=[["الأصناف",t.items],["رصيد الفرع",t.branch],["رصيد المخزن",t.warehouse],["كارتلات بالخارج",t.outCartelas],["حركات اليوم",t.movementsToday],["مرتجعات معلقة",t.pendingReturns],["جرد بانتظار الاعتماد",t.pendingStocktakes],["كارتلات متأخرة",t.overdueCartelas]];
