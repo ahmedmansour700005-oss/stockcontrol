@@ -503,7 +503,8 @@ export async function handleApiRequest(request, env) {
       const sku = clean(r.sku, 60).toUpperCase();
       const name = clean(r.name, 160);
       if (!sku || !name) continue;
-      const existing = await db.prepare("SELECT id FROM items WHERE sku=?").bind(sku).first();
+      let existing = await db.prepare("SELECT * FROM items WHERE sku=?").bind(sku).first();
+      if(!existing){const candidates=(await db.prepare("SELECT * FROM items WHERE stock_category=?").bind(stockCategory).all()).results||[];existing=candidates.find(x=>normalizeArabicKey(x.name)===normalizeArabicKey(name)&&normalizeArabicKey(x.color)===normalizeArabicKey(r.color||"")&&normalizeArabicKey(x.category)===normalizeArabicKey(r.category||"ستائر"))||null;}
       const category = clean(r.category || "ستائر", 60) || "ستائر";
       const color = clean(r.color, 60);
       const unit = clean(r.unit || "متر", 30) || "متر";
