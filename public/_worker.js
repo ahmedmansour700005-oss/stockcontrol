@@ -737,6 +737,29 @@ export async function handleApiRequest(request, env) {
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'outbound',?,?,?,?,?,?,?)").bind(id,item.id,qty,permit,sales,user.id,user.name,clean(b.note,300),movementDate).run();
     await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'sale_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(item.id,qty,item.branch_qty,item.branch_qty,item.warehouse_qty,item.warehouse_qty-qty,"إذن صرف "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();return json({ok:true});
   }
+  if (request.method === "POST" && path === "/api/warehouse/cut-item") {
+    if(!["admin","warehouse","stock_manager"].includes(user.role))return json({error:"غير مصرح"},403);
+    const b=await request.json().catch(()=>({})),itemId=Number(b.item_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
+    if(!itemId||cm<=0||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate))return json({error:"أكمل الصنف وطول القص والإذن والسيلز والتاريخ"},400);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
+    if(!item||Math.round(num(item.warehouse_qty)*100)<cm)return json({error:"الرصيد الإجمالي للصنف لا يكفي عملية القص"},409);
+    const lots=(await db.prepare("SELECT * FROM warehouse_lots WHERE item_id=? AND stock_type='fabric_roll' AND length_cm>0 ORDER BY id").bind(itemId).all()).results||[];
+    const total=lots.reduce((n,l)=>n+Number(l.length_cm||0),0);
+    if(total<cm)return json({error:"رصيد التوبات المسجلة أقل من الرصيد الإجمالي. راجع أرصدة التوبات قبل القص."},409);
+    let remaining=cm;
+    for(const lot of lots){
+      if(remaining<=0)break;
+      const take=Math.min(remaining,Number(lot.length_cm||0));
+      if(!take)continue;
+      await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(take,lot.id).run();
+      await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,length_cm,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'cut',?,?,?,?,?,?,?)").bind(lot.id,itemId,take,permit,sales,user.id,user.name,"قص من الرصيد الإجمالي للصنف",movementDate).run();
+      remaining-=take;
+    }
+    const before=num(item.warehouse_qty),after=Number((before-cm/100).toFixed(2));
+    await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,itemId).run();
+    await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'sale_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(itemId,cm/100,item.branch_qty,item.branch_qty,before,after,"قص من إجمالي الرصيد — "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();
+    return json({ok:true,remaining_cm:Math.round(after*100)});
+  }
   if (request.method === "POST" && path === "/api/warehouse/cut") {
     if(!isFullManager && user.role!=="showroom")return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
