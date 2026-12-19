@@ -309,7 +309,7 @@
     const $ = id => document.getElementById(id);
     const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
     const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], warehouseEvents: [], stands: [], standTypes: [], salespeople: [], tab: "stock" };
-    const ROLE_LABEL = { admin: "أدمن", stock_manager: "مدير الاستوك — كل الأقسام", branch: "موظف فرع", warehouse: "مسؤول المخزون", showroom: "مسؤول الأستاندات والـShowroom" };
+    const ROLE_LABEL = { admin: "أدمن", stock_manager: "مدير الاستوك — كل الأقسام", branch: "موظف فرع", warehouse: "مسؤول المخزون فقط", showroom: "مسؤول الأستاندات والـShowroom", showroom_returns: "Showroom + المرتجعات" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
       in_branch: "توريد للفرع",
@@ -489,7 +489,7 @@
 
     function renderUsers() {
       if (!["admin","stock_manager"].includes(state.user?.role)) return;
-      const roles = ["warehouse","showroom","stock_manager","admin","branch"];
+      const roles = ["warehouse","showroom","showroom_returns","stock_manager","admin","branch"];
       $("usersBody").innerHTML = (state.users || []).map(u => `<tr>
         <td><b>${esc(u.name)}</b></td>
         <td>${esc(u.email)}</td>
@@ -507,17 +507,18 @@
       const isAdmin = state.user.role === "admin";
       const isStockManager = ["admin","stock_manager"].includes(state.user.role);
       const canManageStock = isStockManager || state.user.role === "warehouse";
-      const isShowroomStaff = state.user.role === "showroom";
+      const isShowroomStaff = ["showroom","showroom_returns"].includes(state.user.role);
       const canManageShowroom = isStockManager || isShowroomStaff;
+      const canManageReturns = isStockManager || state.user.role === "showroom_returns";
       $("userLabel").textContent = `${state.user.name} (${ROLE_LABEL[state.user.role] || state.user.role})`;
       document.querySelectorAll("[data-tab]").forEach(btn => {
         const tab=btn.dataset.tab;
-        const allowed=isStockManager || (["warehouse","returns"].includes(tab)&&state.user.role==="warehouse") || (tab==="stands"&&isShowroomStaff);
+        const allowed=isStockManager || (tab==="warehouse"&&state.user.role==="warehouse") || (tab==="returns"&&canManageReturns) || (tab==="stands"&&isShowroomStaff);
         btn.classList.toggle("hidden",!allowed);
       });
       $("tabStock").classList.toggle("hidden",!canManageStock);
       $("tabWarehouse").classList.toggle("hidden",!canManageStock);
-      $("tabReturns").classList.toggle("hidden",!canManageStock);
+      $("tabReturns").classList.toggle("hidden",!canManageReturns);
       $("tabStands").classList.toggle("hidden",!canManageShowroom);
       $("tabAudit").classList.toggle("hidden",!isAdmin);
       $("tabUsers").classList.toggle("hidden",!isAdmin);
@@ -543,7 +544,8 @@
       const role = state.user?.role;
       const fullManager = ["admin","stock_manager"].includes(role);
       const warehouseStaff = role === "warehouse";
-      const showroomStaff = role === "showroom";
+      const showroomStaff = ["showroom","showroom_returns"].includes(role);
+      const returnsStaff = role === "showroom_returns";
       state.catalog = (await api("/api/catalog")).catalog || [];
       state.summary = data.summary;
       state.items = data.items || [];
@@ -552,7 +554,7 @@
       const [showroom, loans, returns, audit, warehouse, stands, sales] = await Promise.all([
         (fullManager || showroomStaff) ? api("/api/showroom") : Promise.resolve({cartelas:[]}),
         (fullManager || showroomStaff) ? api("/api/showroom/loans") : Promise.resolve({loans:[]}),
-        (fullManager || warehouseStaff) ? api("/api/returns") : Promise.resolve({returns:[]}),
+        (fullManager || warehouseStaff || returnsStaff) ? api("/api/returns") : Promise.resolve({returns:[]}),
         role === "admin" ? api("/api/audit") : Promise.resolve({logs:[]}),
         (fullManager || warehouseStaff) ? api("/api/warehouse/lots") : Promise.resolve({lots:[],events:[]}),
         (fullManager || showroomStaff) ? api("/api/showroom/stands") : Promise.resolve({items:[],standTypes:[]}),
