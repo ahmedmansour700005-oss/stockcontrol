@@ -31,11 +31,11 @@ class FakeD1 {
           return { meta: { changes: 1 } };
         }
         if (s.startsWith("INSERT INTO items")) {
-          const [sku, name, category, color, unit, b, w, mb, mw, c, p, notes = ""] = this.args;
+          const [sku, name, category, stock_category, color, unit, b, w, mb, mw, c, p, notes = ""] = this.args;
           if (db.items.some(i => i.sku === sku)) throw new Error("UNIQUE");
           const id = db.seq.items++;
           db.items.push({
-            id, sku, name, category, color, unit,
+            id, sku, name, category, stock_category, color, unit,
             branch_qty: b, warehouse_qty: w, min_branch_qty: mb, min_warehouse_qty: mw,
             cost_price: c, sell_price: p, notes,
             created_at: new Date().toISOString(), updated_at: new Date().toISOString()
