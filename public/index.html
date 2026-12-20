@@ -258,7 +258,7 @@
 
             <section id="tabWarehouse" class="card hidden">
         <h3>دخول وصرف وقص المخزون</h3><div class="form-grid">
-        <div style="grid-column:1/-1"><label>ابحث باسم الصنف من الكتالوج</label><input id="whCatalogSearch" list="warehouseCatalogOptions" placeholder="اكتب اسم القماش أو الكارتلة"><datalist id="warehouseCatalogOptions"></datalist></div><div><label>الصنف المسجل بالمخزون</label><select id="whItem"></select></div>
+        <div style="grid-column:1/-1"><label>ابحث باسم الصنف من الكتالوج</label><input id="whCatalogSearch" list="warehouseCatalogOptions" placeholder="اكتب اسم القماش أو الكارتلة"><datalist id="warehouseCatalogOptions"></datalist></div><div><label>اختيار اللون</label><select id="whColor"><option value="">كل الألوان</option></select></div><div><label>الصنف المسجل بالمخزون</label><select id="whItem"></select></div>
         <div><label>النوع</label><select id="whType"><option value="commercial_cartela">كارتلات تجاري</option><option value="consumer_cartela">كارتلات استهلاكي</option><option value="fabric_roll">توب قماش</option><option value="cut_return">تقطيع راجع</option></select></div>
         <div><label>نوع العملية</label><select id="whAction"><option value="inbound">إضافة كمية للمخزون</option><option value="cut">قص وصرف من الرصيد</option></select></div>
         <div><label>الرصيد الحالي للصنف</label><div id="whCurrentBalance" class="kpi" style="padding:10px">اختر الصنف لعرض الرصيد</div></div>
@@ -464,7 +464,13 @@
     function renderWarehouse(){
       if(!$("warehouseLotsBody"))return;
       const selectedItemId=$("whItem").value;
-      const itemOptions=state.items.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"ar"));
+      const selectedColor=$("whColor").value||"";
+      const allItems=state.items.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"ar"));
+      const itemOptions=allItems.filter(x=>!selectedColor||String(x.color||"")===selectedColor);
+      const colorSelect=$("whColor");
+      const colors=[...new Set(allItems.map(x=>String(x.color||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ar"));
+      colorSelect.innerHTML='<option value="">كل الألوان</option>'+colors.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("");
+      colorSelect.value=selectedColor;
       const itemSelect=$("whItem");
       itemSelect.replaceChildren();
       const placeholder=document.createElement("option");
@@ -777,6 +783,7 @@
       }else if(term){$("whItem").value="";notify("الصنف غير موجود ضمن الأصناف المسجلة بالمخزون. راجع الاسم أو الكود.");}
       updateWarehouseEntry();
     };
+    $("whColor").onchange=()=>{ $("whItem").value=""; renderWarehouse(); };
     $("whItem").onchange=()=>{
       const item=state.items.find(x=>String(x.id)===String($("whItem").value||""));
       if(item){
@@ -893,6 +900,29 @@
       try {
         if(!window.XLSX)throw new Error("مكتبة Excel لم تحمل، حدّث الصفحة");
         const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+        const finalSheet=wb.SheetNames.find(n=>["النهائى","النهائي"].includes(String(n).trim()));
+        if(finalSheet){
+          const matrix=XLSX.utils.sheet_to_json(wb.Sheets[finalSheet],{header:1,defval:"",raw:false});
+          const head=(matrix[0]||[]).map(v=>String(v??"").trim());
+          const nameCol=head.findIndex(v=>["الصنف","اسم الصنف","الاسم"].includes(v));
+          const colorCol=head.findIndex(v=>["اللون","لون"].includes(v));
+          if(nameCol<0||colorCol<0)throw new Error("شيت النهائي لازم يحتوي عمودي الصنف واللون.");
+          const cartelas=[],fabrics=[],seen=new Set();
+          for(const row of matrix.slice(1)){
+            const name=String(row[nameCol]??"").trim(),color=String(row[colorCol]??"").trim();
+            if(!name||!color)continue;
+            const key=name.normalize("NFKD").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"")+"|"+color.toLowerCase();
+            if(seen.has(key))continue;seen.add(key);
+            if(color==="كارتلة")cartelas.push({name,category:"كارتلات",color:"",unit:"قطعة"});
+            else fabrics.push({name,category:"أقمشة",color,unit:"متر"});
+          }
+          const results=[];
+          if(cartelas.length)results.push(await api("/api/items/import",{rows:cartelas,stock_category:"cartelas"}));
+          if(fabrics.length)results.push(await api("/api/items/import",{rows:fabrics,stock_category:"full_rolls"}));
+          const total=results.reduce((a,x)=>({created:a.created+x.created,updated:a.updated+x.updated,skipped:a.skipped+x.skipped}),{created:0,updated:0,skipped:0});
+          notify("تم استيراد التصنيف: "+cartelas.length+" اسم كارتلة و"+fabrics.length+" صنف قماش بألوانه. جديد "+total.created+"، موجود "+total.updated+"، متخطى "+total.skipped);
+          await loadDashboard();return;
+        }
         const preferred=wb.SheetNames.find(n=>["الماركات","ماركات"].includes(String(n).trim()));
         const sheet=wb.Sheets[preferred||wb.SheetNames[0]];
         if(!sheet)throw new Error("ملف Excel لا يحتوي على ورقة بيانات");
