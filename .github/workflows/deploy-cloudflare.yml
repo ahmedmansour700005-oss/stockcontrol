@@ -21,7 +21,3 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy --config wrangler.jsonc
-      - name: Consolidate initial import duplicates and verify production D1
-        run: |
-          curl --fail-with-body --silent --show-error -X POST 'https://stockcontrol.ahmed-mansour-700005.workers.dev/api/admin/dedupe-initial-import' -H 'content-type: application/json' --data-binary '{}'
-          curl --fail-with-body --silent --show-error 'https://stockcontrol.ahmed-mansour-700005.workers.dev/api/health'
