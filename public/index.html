@@ -379,16 +379,22 @@
     }
 
     function renderItems() {
-      const q = $("searchInput").value.trim().toLowerCase();
+      const q = $("searchInput").value.trim().toLocaleLowerCase();
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
+      const stockCat=$("stockCategoryFilter")?.value||"";
       const isAdmin=["admin","stock_manager"].includes(state.user?.role);
       const canManageStock = ["admin", "warehouse"].includes(state.user?.role);
+      if(!q) {
+        $("itemsBody").innerHTML='<tr><td colspan="10" class="muted" style="text-align:center;padding:28px">اكتب اسم الصنف في مربع البحث لعرض بياناته.</td></tr>';
+        return;
+      }
       const rows = (state.items || []).filter(x => {
-        if (q && ![x.sku, x.name, x.color, x.category].some(f => String(f || "").toLowerCase().includes(q))) return false;
+        const searchable=[x.name,x.sku,x.color].some(f=>String(f||"").toLocaleLowerCase().includes(q));
+        if (!searchable) return false;
         if (cat && x.category !== cat) return false;
-        const stockCat=$("stockCategoryFilter")?.value||""; if(stockCat && (x.stock_category||"full_rolls")!==stockCat)return false;
-        if (al === "low_warehouse" && x.warehouse_qty > x.min_warehouse_qty) return false;
+        if (stockCat && (x.stock_category||"full_rolls")!==stockCat) return false;
+        if (al === "low_warehouse" && Number(x.warehouse_qty||0) > Number(x.min_warehouse_qty||0)) return false;
         return true;
       });
       $("itemsBody").innerHTML = rows.length ? rows.map(x => {
@@ -413,7 +419,7 @@
             ${canManageStock ? `<button type="button" class="secondary" data-edit="${x.id}">تعديل</button>` : ""}${isAdmin ? `<button type="button" class="danger" data-del="${x.id}">حذف</button>` : ""}
           </td>
         </tr>`;
-      }).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">لا توجد أصناف مطابقة للبحث حاليًا.</td></tr>`;
+      }).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">لا توجد أصناف مطابقة لاسم البحث.</td></tr>`;
     }
 
     function renderMovements() {
@@ -842,6 +848,7 @@
 
     $("searchInput").oninput = renderItems;
     $("catFilter").onchange = renderItems;
+    $("stockCategoryFilter").onchange = renderItems;
     $("alertFilter").onchange = renderItems;
     $("moveFilter").onchange = renderMovements;
 
