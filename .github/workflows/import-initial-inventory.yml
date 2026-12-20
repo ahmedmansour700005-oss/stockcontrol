@@ -4,8 +4,6 @@ on:
   push:
     paths:
       - 'scripts/initial-inventory.json.gz.b64'
-      - 'scripts/build-initial-import.cjs'
-      - '.github/workflows/import-initial-inventory.yml'
   workflow_dispatch:
 
 jobs:
@@ -16,11 +14,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Build idempotent D1 import
-        run: node scripts/build-initial-import.cjs
-      - name: Import records into production D1
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: d1 execute stockcontrol-db --remote --file=/tmp/stockcontrol-initial-import.sql --config wrangler.jsonc
+      - name: Decode source workbooks
+        run: |
+          node -e "const fs=require('fs'),z=require('zlib');const b=fs.readFileSync('scripts/initial-inventory.json.gz.b64','utf8').trim();fs.writeFileSync('/tmp/initial-inventory.json',z.gunzipSync(Buffer.from(b,'base64')))"
+      - name: Import records into production StockControl D1
+        run: |
+          curl --fail-with-body --silent --show-error -X POST 'https://stockcontrol.ahmed-mansour-700005.workers.dev/api/admin/seed-inventory' \
+            -H 'content-type: application/json' \
+            --data-binary '@/tmp/initial-inventory.json'
