@@ -893,31 +893,28 @@
       try {
         if(!window.XLSX)throw new Error("مكتبة Excel لم تحمل، حدّث الصفحة");
         const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
-        const sheet=wb.Sheets[wb.SheetNames[0]];
+        const preferred=wb.SheetNames.find(n=>["الماركات","ماركات"].includes(String(n).trim()));
+        const sheet=wb.Sheets[preferred||wb.SheetNames[0]];
         if(!sheet)throw new Error("ملف Excel لا يحتوي على ورقة بيانات");
         const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:"",raw:false});
         if(!matrix.length)throw new Error("الملف فارغ");
         const key=v=>String(v??"").trim().toLowerCase().replace(/[\s_\-]+/g,"");
-        const aliases={
-          name:["name","اسم","الاسم","اسم الصنف","الصنف","اسم الكارتلة","اسم الكارتلات","اسم القماش","اسم المنتج","الكارتلة","القماش","fabric","fabricname","itemname","productname","cartela","cartelaname"],
-          sku:["sku","code","كود","الكود","كود الصنف"],
-          category:["category","التصنيف","تصنيف","القسم"],
-          color:["color","اللون"],
-          unit:["unit","الوحدة"],
-          quantity:["quantity","qty","count","stock","warehouseqty","العدد","الكمية","عدد","عدد الكارتلات","الرصيد","رصيد المخزن"],
-          type:["type","stocktype","نوع","النوع","نوع الكارتلة","نوع الكارتلات"]
-        };
-        const first=matrix[0].map(key);
-        const hasHeader=Object.values(aliases).some(list=>list.some(a=>list.map(key).includes(a)&&first.includes(key(a))));
-        const headers=hasHeader?first:null;
-        const data=matrix.slice(hasHeader?1:0);
-        const pick=(row,field,index)=>{const i=headers?headers.findIndex(h=>aliases[field].some(a=>key(a)===h)):index;return i>=0?row[i]??"":"";};
-        const rows=data.map(row=>({
-          name:pick(row,"name",0),sku:pick(row,"sku",1),category:pick(row,"category",2),color:pick(row,"color",3),
-          quantity:pick(row,"quantity",2),stock_type:pick(row,"type",4),unit:pick(row,"unit",5)
-        })).filter(r=>String(r.name||"").trim());
-        if(!rows.length)throw new Error("لم أجد أسماء أصناف. لازم يكون اسم الصنف في أول عمود أو عمود باسم (الاسم / اسم الكارتلة).");
-        const result=await api("/api/items/import",{rows,stock_category:$("importStockCategory").value});
+        const headers=matrix[0].map(key);
+        const nameIndex=headers.findIndex(h=>["name","اسم","الاسم","اسم الصنف","الصنف","اسم الماركة","الماركة","اسم الكارتلة","اسم الكارتلات","اسم القماش","اسم المنتج","الكارتلة","القماش"].map(key).includes(h));
+        const leatherIndex=headers.findIndex(h=>["جلد","leather","leatherqty","عددالجلد","كميةالجلد"].map(key).includes(h));
+        const cartonIndex=headers.findIndex(h=>["كرتون","كارتون","cardboard","carton","cartonqty","عددالكرتون","كميةالكرتون"].map(key).includes(h));
+        if(nameIndex<0||leatherIndex<0||cartonIndex<0)throw new Error("لم أتعرف على الأعمدة. المطلوب: اسم الماركة | جلد | كرتون.");
+        const toQty=v=>{const n=Number(String(v??"").replace(/[٬,]/g,"").replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim());return Number.isFinite(n)&&n>0?n:0;};
+        const merged=new Map();
+        for(const row of matrix.slice(1)){
+          const name=String(row[nameIndex]??"").trim();if(!name)continue;
+          const k=name.normalize("NFKD").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+          const old=merged.get(k)||{name,leather_quantity:0,carton_quantity:0};
+          old.leather_quantity+=toQty(row[leatherIndex]);old.carton_quantity+=toQty(row[cartonIndex]);merged.set(k,old);
+        }
+        const rows=[...merged.values()];
+        if(!rows.length)throw new Error("لم أجد أصنافًا في شيت الماركات.");
+        const result=await api("/api/items/import",{rows,stock_category:"cartelas"});
         notify("تم الاستيراد: "+result.created+" صنف جديد، "+result.updated+" صنف موجود، وإضافة كمية لـ "+result.quantitiesAdded+" صف، وتخطي "+result.skipped+" صف");await loadDashboard();
       } catch(err){notify(err.message);} e.target.value="";
     };
