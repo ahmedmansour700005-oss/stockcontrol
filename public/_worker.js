@@ -266,9 +266,11 @@ export async function handleApiRequest(request, env) {
     const count = await db.prepare("SELECT COUNT(*) AS cnt FROM items").first();
     const byCategory = (await db.prepare("SELECT stock_category,COUNT(*) AS count FROM items GROUP BY stock_category").all()).results||[];
     const duplicates = await db.prepare("SELECT COUNT(*) AS groups_count,COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT stock_category,lower(name) AS nname,lower(color) AS ncolor,COUNT(*) AS n FROM items GROUP BY stock_category,lower(name),lower(color) HAVING COUNT(*)>1)").first();
+    const strictDuplicates = await db.prepare("SELECT COUNT(*) AS groups_count,COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT stock_category,category,lower(name) AS nname,lower(color) AS ncolor,COUNT(*) AS n FROM items GROUP BY stock_category,category,lower(name),lower(color) HAVING COUNT(*)>1)").first();
+    const duplicateSamples = (await db.prepare("SELECT stock_category,category,name,color,COUNT(*) AS copies,GROUP_CONCAT(id) AS ids,GROUP_CONCAT(sku) AS skus FROM items GROUP BY stock_category,category,lower(name),lower(color) HAVING COUNT(*)>1 ORDER BY copies DESC LIMIT 12").all()).results||[];
     const lotCounts = (await db.prepare("SELECT stock_type,cartela_material,COUNT(*) AS lots,SUM(quantity) AS quantity FROM warehouse_lots GROUP BY stock_type,cartela_material").all()).results||[];
     const showroomNames = await db.prepare("SELECT COUNT(*) AS cnt FROM fabric_catalog WHERE category='كارتلات'").first();
-    return json({ ok: true, app: "stockcontrol", items: Number(count?.cnt || 0), byCategory, duplicates, lotCounts, showroomCartelaNames:Number(showroomNames?.cnt||0) });
+    return json({ ok: true, app: "stockcontrol", items: Number(count?.cnt || 0), byCategory, duplicates, strictDuplicates, duplicateSamples, lotCounts, showroomCartelaNames:Number(showroomNames?.cnt||0) });
   }
 
   await ensureSchema(db, env);
