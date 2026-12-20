@@ -900,30 +900,49 @@
       try {
         if(!window.XLSX)throw new Error("مكتبة Excel لم تحمل، حدّث الصفحة");
         const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+        const normName=v=>String(v??"").normalize("NFKD").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+        const toQty=v=>{const n=Number(String(v??"").replace(/[٬,]/g,"").replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim());return Number.isFinite(n)&&n>0?n:0;};
+        const sheetRows=name=>{const ws=wb.Sheets[name];return ws?XLSX.utils.sheet_to_json(ws,{header:1,defval:"",raw:false}):[];};
+        const results=[];let importedCartelas=0,importedFabrics=0,importedColors=0;
+        const brandSheet=wb.SheetNames.find(n=>["الماركات","ماركات"].includes(String(n).trim()));
+        if(brandSheet){
+          const matrix=sheetRows(brandSheet),head=(matrix[0]||[]).map(v=>String(v??"").trim().toLowerCase());
+          const ni=head.findIndex(v=>["اسم الماركة","اسم الكارتلة","اسم الكارتلات","الصنف","الاسم"].includes(v));
+          const li=head.findIndex(v=>["جلد","leather"].includes(v)),ci=head.findIndex(v=>["كرتون","كارتون","carton"].includes(v));
+          if(ni<0||li<0||ci<0)throw new Error("شيت الماركات لازم يحتوي: اسم الماركة | جلد | كرتون.");
+          const merged=new Map();
+          for(const row of matrix.slice(1)){const name=String(row[ni]??"").trim();if(!name)continue;const k=normName(name);const x=merged.get(k)||{name,category:"كارتلات",color:"",unit:"قطعة",leather_quantity:0,carton_quantity:0};x.leather_quantity+=toQty(row[li]);x.carton_quantity+=toQty(row[ci]);merged.set(k,x);}
+          const rows=[...merged.values()];if(rows.length){results.push(await api("/api/items/import",{rows,stock_category:"cartelas"}));results.push(await api("/api/catalog/import",{category:"كارتلات",rows:rows.map(x=>({name:x.name}))}));importedCartelas+=rows.length;}
+        }
+        const fabricSheet=wb.SheetNames.find(n=>["الأقمشة","اقمشة","الأقمشه"].includes(String(n).trim()));
+        if(fabricSheet){
+          const matrix=sheetRows(fabricSheet),head=(matrix[0]||[]).map(v=>String(v??"").trim().toLowerCase());
+          const ni=head.findIndex(v=>["اسم القماش","اسم الصنف","الصنف","الاسم"].includes(v));
+          if(ni<0)throw new Error("شيت الأقمشة لازم يحتوي على عمود اسم القماش.");
+          const seen=new Map();for(const row of matrix.slice(1)){const name=String(row[ni]??"").trim();if(name&&!seen.has(normName(name)))seen.set(normName(name),{name,category:"أقمشة",color:"",unit:"متر"});}
+          const rows=[...seen.values()];if(rows.length){results.push(await api("/api/items/import",{rows,stock_category:"full_rolls"}));importedFabrics+=rows.length;}
+        }
         const finalSheet=wb.SheetNames.find(n=>["النهائى","النهائي"].includes(String(n).trim()));
         if(finalSheet){
-          const matrix=XLSX.utils.sheet_to_json(wb.Sheets[finalSheet],{header:1,defval:"",raw:false});
-          const head=(matrix[0]||[]).map(v=>String(v??"").trim());
-          const nameCol=head.findIndex(v=>["الصنف","اسم الصنف","الاسم"].includes(v));
-          const colorCol=head.findIndex(v=>["اللون","لون"].includes(v));
-          if(nameCol<0||colorCol<0)throw new Error("شيت النهائي لازم يحتوي عمودي الصنف واللون.");
-          const cartelas=[],fabrics=[],seen=new Set();
-          for(const row of matrix.slice(1)){
-            const name=String(row[nameCol]??"").trim(),color=String(row[colorCol]??"").trim();
-            if(!name||!color)continue;
-            const key=name.normalize("NFKD").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"")+"|"+color.toLowerCase();
-            if(seen.has(key))continue;seen.add(key);
-            if(color==="كارتلة")cartelas.push({name,category:"كارتلات",color:"",unit:"قطعة"});
-            else fabrics.push({name,category:"أقمشة",color,unit:"متر"});
+          const matrix=sheetRows(finalSheet),head=(matrix[0]||[]).map(v=>String(v??"").trim());
+          const ni=head.findIndex(v=>["الصنف","اسم الصنف","الاسم"].includes(v)),ci=head.findIndex(v=>["اللون","لون"].includes(v));
+          if(ni<0||ci<0)throw new Error("شيت النهائي لازم يحتوي عمودي الصنف واللون.");
+          const cartelas=new Map(),fabrics=new Map();
+          for(const row of matrix.slice(1)){const name=String(row[ni]??"").trim();if(!name)continue;const color=String(row[ci]??"").trim();const k=normName(name)+"|"+normName(color);
+            if(normName(color)==="كارتله"){if(!cartelas.has(normName(name)))cartelas.set(normName(name),{name,category:"كارتلات",color:"",unit:"قطعة"});}
+            else if(!fabrics.has(k))fabrics.set(k,{name,category:"أقمشة",color,unit:"متر"});
           }
-          const results=[];
-          if(cartelas.length)results.push(await api("/api/items/import",{rows:cartelas,stock_category:"cartelas"}));
-          if(fabrics.length)results.push(await api("/api/items/import",{rows:fabrics,stock_category:"full_rolls"}));
-          const total=results.reduce((a,x)=>({created:a.created+x.created,updated:a.updated+x.updated,skipped:a.skipped+x.skipped}),{created:0,updated:0,skipped:0});
-          notify("تم استيراد التصنيف: "+cartelas.length+" اسم كارتلة و"+fabrics.length+" صنف قماش بألوانه. جديد "+total.created+"، موجود "+total.updated+"، متخطى "+total.skipped);
+          const cr=[...cartelas.values()],fr=[...fabrics.values()];
+          if(cr.length){results.push(await api("/api/items/import",{rows:cr,stock_category:"cartelas"}));results.push(await api("/api/catalog/import",{category:"كارتلات",rows:cr.map(x=>({name:x.name}))}));importedCartelas+=cr.length;}
+          if(fr.length){results.push(await api("/api/items/import",{rows:fr,stock_category:"full_rolls"}));importedFabrics+=fr.length;importedColors=fr.filter(x=>x.color).length;}
+        }
+        if(importedCartelas+importedFabrics>0){
+          const total=results.filter(x=>x&&typeof x.created==="number").reduce((a,x)=>({created:a.created+x.created,updated:a.updated+x.updated,skipped:a.skipped+x.skipped}),{created:0,updated:0,skipped:0});
+          notify("اكتمل الاستيراد: "+importedCartelas+" اسم كارتلة، "+importedFabrics+" صنف قماش، منها "+importedColors+" بلون محدد. جديد "+total.created+"، موجود "+total.updated+"، متخطى "+total.skipped);
           await loadDashboard();return;
         }
-        const preferred=wb.SheetNames.find(n=>["الماركات","ماركات"].includes(String(n).trim()));
+        throw new Error("لم أجد شيتًا معروفًا. المطلوب شيت الماركات أو الأقمشة أو النهائي.");
+                const preferred=wb.SheetNames.find(n=>["الماركات","ماركات"].includes(String(n).trim()));
         const sheet=wb.Sheets[preferred||wb.SheetNames[0]];
         if(!sheet)throw new Error("ملف Excel لا يحتوي على ورقة بيانات");
         const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:"",raw:false});
