@@ -292,7 +292,7 @@
             <label>الصلاحية</label>
             <select id="uRole">
               <option value="warehouse" selected>مسؤول المخزون</option>
-              <option value="showroom">مسؤول الأستاندات والـShowroom</option>
+              <option value="showroom_returns">مسؤول الشو روم والاستاندات والمرتجعات</option>
               <option value="stock_manager">مدير الاستوك — كل الأقسام</option>
               <option value="branch">موظف فرع</option>
               <option value="admin">أدمن</option>
@@ -320,7 +320,7 @@
     const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
     const state = { user: null, summary: {}, items: [], catalog: [], movements: [], users: [], cartelas: [], loans: [], returns: [], audit: [], lots: [], warehouseEvents: [], stands: [], standTypes: [], salespeople: [], showroomNotifications: [], tab: "warehouse" };
     const SHOWROOM_VAPID_PUBLIC_KEY = "BAEHyxL_wuXkNusHezGKCi2HPmz4xLLReAoW6Ggdz7BlZRLO8y7CYtdaS3Pf0CrOj0UlXN0ptu13aW7pIOJY_YM";
-    const ROLE_LABEL = { admin: "أدمن", stock_manager: "مدير الاستوك — كل الأقسام", branch: "موظف فرع", warehouse: "مسؤول المخزون فقط", showroom: "مسؤول الأستاندات والـShowroom", showroom_returns: "Showroom + المرتجعات" };
+    const ROLE_LABEL = { admin: "أدمن", stock_manager: "مدير الاستوك — كل الأقسام", branch: "موظف فرع", warehouse: "مسؤول المخزون فقط", showroom_returns: "مسؤول الشو روم والاستاندات والمرتجعات" };
     const MOVE_LABEL = {
       in_warehouse: "توريد للمخزن",
       in_branch: "توريد للفرع",
@@ -512,7 +512,7 @@
 
     function renderUsers() {
       if (!["admin","stock_manager"].includes(state.user?.role)) return;
-      const roles = ["warehouse","showroom","showroom_returns","stock_manager","admin","branch"];
+      const roles = ["warehouse","showroom_returns","stock_manager","admin","branch"];
       $("usersBody").innerHTML = (state.users || []).map(u => `<tr>
         <td><b>${esc(u.name)}</b></td>
         <td>${esc(u.email)}</td>
