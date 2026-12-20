@@ -5,9 +5,13 @@ on:
     branches: [main, stockcontrol-v2]
   pull_request:
     branches: [main]
+  workflow_run:
+    workflows: ["Deploy StockControl to Cloudflare Workers"]
+    types: [completed]
 
 jobs:
   test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
