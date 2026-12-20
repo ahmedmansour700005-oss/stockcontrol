@@ -5,13 +5,9 @@ on:
     branches: [main, stockcontrol-v2]
   pull_request:
     branches: [main]
-  workflow_run:
-    workflows: ["Deploy StockControl to Cloudflare Workers"]
-    types: [completed]
 
 jobs:
   test:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -22,10 +18,3 @@ jobs:
           node-version: 22
       - name: Run backend tests
         run: npm test
-
-      - name: Consolidate duplicate rows from initial import
-        if: github.event_name == 'workflow_run'
-        run: curl --fail-with-body --silent --show-error -X POST 'https://stockcontrol.ahmed-mansour-700005.workers.dev/api/admin/dedupe-initial-import' -H 'content-type: application/json' --data-binary '{}'
-      - name: Verify production inventory records
-        if: github.event_name == 'workflow_run'
-        run: curl --fail-with-body --silent --show-error 'https://stockcontrol.ahmed-mansour-700005.workers.dev/api/health'
