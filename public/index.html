@@ -942,30 +942,7 @@
           await loadDashboard();return;
         }
         throw new Error("لم أجد شيتًا معروفًا. المطلوب شيت الماركات أو الأقمشة أو النهائي.");
-                const preferred=wb.SheetNames.find(n=>["الماركات","ماركات"].includes(String(n).trim()));
-        const sheet=wb.Sheets[preferred||wb.SheetNames[0]];
-        if(!sheet)throw new Error("ملف Excel لا يحتوي على ورقة بيانات");
-        const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:"",raw:false});
-        if(!matrix.length)throw new Error("الملف فارغ");
-        const key=v=>String(v??"").trim().toLowerCase().replace(/[\s_\-]+/g,"");
-        const headers=matrix[0].map(key);
-        const nameIndex=headers.findIndex(h=>["name","اسم","الاسم","اسم الصنف","الصنف","اسم الماركة","الماركة","اسم الكارتلة","اسم الكارتلات","اسم القماش","اسم المنتج","الكارتلة","القماش"].map(key).includes(h));
-        const leatherIndex=headers.findIndex(h=>["جلد","leather","leatherqty","عددالجلد","كميةالجلد"].map(key).includes(h));
-        const cartonIndex=headers.findIndex(h=>["كرتون","كارتون","cardboard","carton","cartonqty","عددالكرتون","كميةالكرتون"].map(key).includes(h));
-        if(nameIndex<0||leatherIndex<0||cartonIndex<0)throw new Error("لم أتعرف على الأعمدة. المطلوب: اسم الماركة | جلد | كرتون.");
-        const toQty=v=>{const n=Number(String(v??"").replace(/[٬,]/g,"").replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim());return Number.isFinite(n)&&n>0?n:0;};
-        const merged=new Map();
-        for(const row of matrix.slice(1)){
-          const name=String(row[nameIndex]??"").trim();if(!name)continue;
-          const k=name.normalize("NFKD").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
-          const old=merged.get(k)||{name,leather_quantity:0,carton_quantity:0};
-          old.leather_quantity+=toQty(row[leatherIndex]);old.carton_quantity+=toQty(row[cartonIndex]);merged.set(k,old);
-        }
-        const rows=[...merged.values()];
-        if(!rows.length)throw new Error("لم أجد أصنافًا في شيت الماركات.");
-        const result=await api("/api/items/import",{rows,stock_category:"cartelas"});
-        notify("تم الاستيراد: "+result.created+" صنف جديد، "+result.updated+" صنف موجود، وإضافة كمية لـ "+result.quantitiesAdded+" صف، وتخطي "+result.skipped+" صف");await loadDashboard();
-      } catch(err){notify(err.message);} e.target.value="";
+              } catch(err){notify(err.message);} e.target.value="";
     };
     $("stockCategoryFilter").onchange=renderItems;
         $("usersBody").onclick = async e => {
