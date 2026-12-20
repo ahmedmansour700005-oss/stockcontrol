@@ -1,13 +1,14 @@
 name: Import initial StockControl inventory
 
 on:
-  push:
-    paths:
-      - 'scripts/initial-inventory.json.gz.b64'
+  workflow_run:
+    workflows: ["Deploy StockControl to Cloudflare Workers"]
+    types: [completed]
   workflow_dispatch:
 
 jobs:
   import:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
