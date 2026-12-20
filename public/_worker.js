@@ -138,6 +138,7 @@ export async function ensureSchema(db, env) {
     await db.prepare("CREATE TABLE IF NOT EXISTS stocktake_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,item_id INTEGER NOT NULL,system_qty REAL NOT NULL,counted_qty REAL NOT NULL,variance REAL NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_by_id INTEGER NOT NULL,created_by_name TEXT NOT NULL,reviewed_by_name TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT NOT NULL DEFAULT '')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS salespeople (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_lots (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, stock_type TEXT NOT NULL, permission_no TEXT NOT NULL, salesperson TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, created_by_id INTEGER NOT NULL, created_by_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    try { await db.prepare("ALTER TABLE warehouse_lots ADD COLUMN cartela_material TEXT NOT NULL DEFAULT ''").run(); } catch {}
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_events (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, event_type TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 0, length_cm INTEGER NOT NULL DEFAULT 0, permission_no TEXT NOT NULL DEFAULT '', salesperson TEXT NOT NULL DEFAULT '', actor_id INTEGER NOT NULL, actor_name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS warehouse_cartela_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, lot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, quantity INTEGER NOT NULL, salesperson TEXT NOT NULL, permission_no TEXT NOT NULL DEFAULT '', issued_by_id INTEGER NOT NULL, issued_by_name TEXT NOT NULL, issued_date TEXT NOT NULL, returned_by_id INTEGER NOT NULL DEFAULT 0, returned_by_name TEXT NOT NULL DEFAULT '', returned_date TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'out')").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS showroom_stand_inventory (id INTEGER PRIMARY KEY AUTOINCREMENT, item_name TEXT NOT NULL, cartela_type TEXT NOT NULL, head_color TEXT NOT NULL, stand_no INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 1, updated_by_id INTEGER NOT NULL, updated_by_name TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -597,7 +598,26 @@ export async function handleApiRequest(request, env) {
         const ins=await db.prepare("INSERT INTO items(sku,name,category,stock_category,color,unit,branch_qty,warehouse_qty,min_branch_qty,min_warehouse_qty) VALUES(?,?,?,?,?,?,0,0,0,0)").bind(itemSku,name,category,stockCategory,color,unit).run();
         itemId=Number(ins.meta?.last_row_id||0); created++;
       }
-      if (qty>0) {
+      if (stockCategory==='cartelas' && (r.leather_quantity !== undefined || r.carton_quantity !== undefined)) {
+        for (const material of [{key:"leather",label:"جلد",qty:readQty(r.leather_quantity)},{key:"carton",label:"كرتون",qty:readQty(r.carton_quantity)}]) {
+          const marker="استيراد Excel - "+material.label;
+          const prior=await db.prepare("SELECT * FROM warehouse_lots WHERE item_id=? AND stock_type='commercial_cartela' AND permission_no=? ORDER BY id LIMIT 1").bind(itemId,marker).first();
+          const before=prior?num(prior.quantity):0;
+          const delta=Number((material.qty-before).toFixed(2));
+          if(prior) {
+            if(delta!==0) await db.prepare("UPDATE warehouse_lots SET quantity=?,cartela_material=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(material.qty,material.key,prior.id).run();
+          } else if(material.qty>0) {
+            await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,cartela_material,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'commercial_cartela',?,?, '',?,0,?,?)").bind(itemId,material.key,marker,material.qty,user.id,user.name).run();
+          }
+          if(delta!==0) {
+            await db.prepare("UPDATE items SET warehouse_qty=MAX(0,warehouse_qty+?),updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(delta,itemId).run();
+            let lotId=prior?Number(prior.id):0;
+            if(!lotId) { const found=await db.prepare("SELECT id FROM warehouse_lots WHERE item_id=? AND permission_no=? ORDER BY id DESC LIMIT 1").bind(itemId,marker).first(); lotId=Number(found?found.id:0); }
+            if(lotId) await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,?, ?,0,?,'',?,?,?)").bind(lotId,itemId,delta>0?"inbound":"outbound",Math.abs(delta),marker,user.id,user.name,"تسوية استيراد Excel — "+material.label).run();
+          }
+        }
+        quantitiesAdded++;
+      } else if (qty>0) {
         if (stockCategory==='full_rolls') {
           const lengthCm=Math.round(qty*100);
           const lot=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','استيراد Excel','',0,?,?,?)").bind(itemId,lengthCm,user.id,user.name).run();
