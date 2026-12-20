@@ -1,6 +1,11 @@
 name: Import initial StockControl inventory
 
 on:
+  push:
+    paths:
+      - 'scripts/initial-inventory.json.gz.b64'
+      - 'scripts/build-initial-import.cjs'
+      - '.github/workflows/import-initial-inventory.yml'
   workflow_dispatch:
 
 jobs:
