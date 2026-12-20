@@ -23,5 +23,9 @@ jobs:
       - name: Run backend tests
         run: npm test
 
+      - name: Consolidate duplicate rows from initial import
+        if: github.event_name == 'workflow_run'
+        run: curl --fail-with-body --silent --show-error -X POST 'https://stockcontrol.ahmed-mansour-700005.workers.dev/api/admin/dedupe-initial-import' -H 'content-type: application/json' --data-binary '{}'
       - name: Verify production inventory records
+        if: github.event_name == 'workflow_run'
         run: curl --fail-with-body --silent --show-error 'https://stockcontrol.ahmed-mansour-700005.workers.dev/api/health'
