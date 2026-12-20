@@ -264,48 +264,10 @@ export async function handleApiRequest(request, env) {
   if (request.method === "GET" && path === "/api/health") {
     await ensureSchema(db, env);
     const count = await db.prepare("SELECT COUNT(*) AS cnt FROM items").first();
-    const byCategory = (await db.prepare("SELECT stock_category,COUNT(*) AS count FROM items GROUP BY stock_category").all()).results||[];
-    const duplicates = await db.prepare("SELECT COUNT(*) AS groups_count,COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT stock_category,lower(name) AS nname,lower(color) AS ncolor,COUNT(*) AS n FROM items GROUP BY stock_category,lower(name),lower(color) HAVING COUNT(*)>1)").first();
-    const strictDuplicates = await db.prepare("SELECT COUNT(*) AS groups_count,COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT stock_category,category,lower(name) AS nname,lower(color) AS ncolor,COUNT(*) AS n FROM items GROUP BY stock_category,category,lower(name),lower(color) HAVING COUNT(*)>1)").first();
-    const duplicateSamples = (await db.prepare("SELECT stock_category,category,name,color,COUNT(*) AS copies,GROUP_CONCAT(id) AS ids,GROUP_CONCAT(sku) AS skus,GROUP_CONCAT(warehouse_qty) AS warehouse_quantities,GROUP_CONCAT(branch_qty) AS branch_quantities FROM items GROUP BY stock_category,category,lower(name),lower(color) HAVING COUNT(*)>1 ORDER BY copies DESC LIMIT 12").all()).results||[];
-    const quantityTotals = (await db.prepare("SELECT stock_category,SUM(warehouse_qty) AS warehouse_qty,SUM(branch_qty) AS branch_qty FROM items GROUP BY stock_category").all()).results||[];
-    const lotCounts = (await db.prepare("SELECT stock_type,cartela_material,COUNT(*) AS lots,SUM(quantity) AS quantity FROM warehouse_lots GROUP BY stock_type,cartela_material").all()).results||[];
-    const showroomNames = await db.prepare("SELECT COUNT(*) AS cnt FROM fabric_catalog WHERE category='كارتلات'").first();
-    return json({ ok: true, app: "stockcontrol", items: Number(count?.cnt || 0), byCategory, duplicates, strictDuplicates, duplicateSamples, quantityTotals, lotCounts, showroomCartelaNames:Number(showroomNames?.cnt||0) });
+    return json({ ok: true, app: "stockcontrol", items: Number(count?.cnt || 0) });
   }
 
   await ensureSchema(db, env);
-
-  if (request.method === "POST" && path === "/api/admin/dedupe-initial-import") {
-    const rawBody=await request.arrayBuffer();
-    const digest=await crypto.subtle.digest("SHA-256",rawBody);
-    const bodyHash=Array.from(new Uint8Array(digest)).map(v=>v.toString(16).padStart(2,"0")).join("");
-    if(bodyHash!=="44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a")return json({error:"طلب غير معتمد"},403);
-    await db.prepare("CREATE TABLE IF NOT EXISTS seed_import_log(marker TEXT PRIMARY KEY,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
-    if(await db.prepare("SELECT marker FROM seed_import_log WHERE marker='INITIAL-ITEM-DEDUPE-DONE'").first())return json({ok:true,alreadyDone:true});
-    const before=await db.prepare("SELECT COUNT(*) AS n FROM items").first();
-    const statements=[
-      db.prepare("CREATE TABLE IF NOT EXISTS item_dedupe_map(dup_id INTEGER PRIMARY KEY,keep_id INTEGER NOT NULL)"),
-      db.prepare("DELETE FROM item_dedupe_map"),
-      db.prepare("INSERT INTO item_dedupe_map(dup_id,keep_id) SELECT id,MIN(id) OVER(PARTITION BY stock_category,category,lower(name),lower(color)) FROM items"),
-      db.prepare("DELETE FROM item_dedupe_map WHERE dup_id=keep_id"),
-      db.prepare("UPDATE warehouse_lots SET item_id=(SELECT keep_id FROM item_dedupe_map WHERE dup_id=warehouse_lots.item_id) WHERE item_id IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("UPDATE warehouse_events SET item_id=(SELECT keep_id FROM item_dedupe_map WHERE dup_id=warehouse_events.item_id) WHERE item_id IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("UPDATE warehouse_cartela_loans SET item_id=(SELECT keep_id FROM item_dedupe_map WHERE dup_id=warehouse_cartela_loans.item_id) WHERE item_id IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("UPDATE returns SET item_id=(SELECT keep_id FROM item_dedupe_map WHERE dup_id=returns.item_id) WHERE item_id IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("UPDATE movements SET item_id=(SELECT keep_id FROM item_dedupe_map WHERE dup_id=movements.item_id) WHERE item_id IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("UPDATE stocktake_sessions SET item_id=(SELECT keep_id FROM item_dedupe_map WHERE dup_id=stocktake_sessions.item_id) WHERE item_id IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("UPDATE cartelas SET linked_sku=(SELECT keep.sku FROM items keep JOIN item_dedupe_map m ON m.keep_id=keep.id WHERE m.dup_id=(SELECT dup.id FROM items dup WHERE dup.sku=cartelas.linked_sku LIMIT 1)) WHERE linked_sku IN(SELECT sku FROM items WHERE id IN(SELECT dup_id FROM item_dedupe_map))"),
-      db.prepare("UPDATE items AS keep SET branch_qty=(SELECT SUM(src.branch_qty) FROM items src WHERE src.stock_category=keep.stock_category AND src.category=keep.category AND lower(src.name)=lower(keep.name) AND lower(src.color)=lower(keep.color)),warehouse_qty=(SELECT SUM(src.warehouse_qty) FROM items src WHERE src.stock_category=keep.stock_category AND src.category=keep.category AND lower(src.name)=lower(keep.name) AND lower(src.color)=lower(keep.color)),min_branch_qty=(SELECT MAX(src.min_branch_qty) FROM items src WHERE src.stock_category=keep.stock_category AND src.category=keep.category AND lower(src.name)=lower(keep.name) AND lower(src.color)=lower(keep.color)),min_warehouse_qty=(SELECT MAX(src.min_warehouse_qty) FROM items src WHERE src.stock_category=keep.stock_category AND src.category=keep.category AND lower(src.name)=lower(keep.name) AND lower(src.color)=lower(keep.color)),updated_at=CURRENT_TIMESTAMP WHERE keep.id NOT IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("DELETE FROM items WHERE id IN(SELECT dup_id FROM item_dedupe_map)"),
-      db.prepare("DROP TABLE item_dedupe_map"),
-      db.prepare("INSERT OR IGNORE INTO seed_import_log(marker) VALUES('INITIAL-ITEM-DEDUPE-DONE')")
-    ];
-    await db.batch(statements);
-    const after=await db.prepare("SELECT COUNT(*) AS n FROM items").first();
-    const duplicateCount=await db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM items GROUP BY stock_category,category,lower(name),lower(color) HAVING COUNT(*)>1)").first();
-    return json({ok:true,before:Number(before?.n||0),after:Number(after?.n||0),removed:Number(before?.n||0)-Number(after?.n||0),remainingDuplicateGroups:Number(duplicateCount?.n||0)});
-  }
 
   if (request.method === "GET" && path === "/api/me") {
     const user = await getSessionUser(request, db);
