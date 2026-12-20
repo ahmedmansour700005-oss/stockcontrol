@@ -149,7 +149,7 @@
       <section id="tabStock" class="card hidden">
         <div class="row" style="justify-content:space-between;margin-bottom:12px">
           <div class="row" style="flex:1;min-width:240px">
-            <input id="searchInput" type="search" placeholder="ابحث بالاسم أو الكود (SKU) أو اللون..." style="max-width:300px">
+            <input id="searchInput" type="search" placeholder="ابحث باسم الصنف فقط..." style="max-width:300px">
             <select id="catFilter" style="max-width:170px">
               <option value="">كل التصنيفات</option>
               <option value="ستائر">ستائر</option>
@@ -180,10 +180,8 @@
           <table>
             <thead>
               <tr>
-                <th>الكود</th>
-                <th>الصنف</th>
+                <th>اسم الصنف</th>
                 <th>التصنيف</th>
-                <th>اللون</th>
                 <th>رصيد الفرع</th>
                 <th>رصيد المخزن</th>
                 <th>الإجمالي</th>
@@ -386,12 +384,11 @@
       const isAdmin=["admin","stock_manager"].includes(state.user?.role);
       const canManageStock = ["admin", "warehouse"].includes(state.user?.role);
       if(!q) {
-        $("itemsBody").innerHTML='<tr><td colspan="10" class="muted" style="text-align:center;padding:28px">اكتب اسم الصنف في مربع البحث لعرض بياناته.</td></tr>';
+        $("itemsBody").innerHTML='<tr><td colspan="7" class="muted" style="text-align:center;padding:28px">ابحث باسم الصنف لعرضه.</td></tr>';
         return;
       }
       const rows = (state.items || []).filter(x => {
-        const searchable=[x.name,x.sku,x.color].some(f=>String(f||"").toLocaleLowerCase().includes(q));
-        if (!searchable) return false;
+        if(!String(x.name||"").toLocaleLowerCase().includes(q)) return false;
         if (cat && x.category !== cat) return false;
         if (stockCat && (x.stock_category||"full_rolls")!==stockCat) return false;
         if (al === "low_warehouse" && Number(x.warehouse_qty||0) > Number(x.min_warehouse_qty||0)) return false;
@@ -399,17 +396,13 @@
       });
       $("itemsBody").innerHTML = rows.length ? rows.map(x => {
         const lowW = Number(x.warehouse_qty || 0) <= 0;
-        const statusBadge = lowW
-          ? `<span class="badge warn">المخزن صفر</span>`
-          : `<span class="badge ok">متوفر بالمخزن</span>`;
+        const statusBadge = lowW ? `<span class="badge warn">المخزن صفر</span>` : `<span class="badge ok">متوفر بالمخزن</span>`;
         const total = Math.round((Number(x.branch_qty) + Number(x.warehouse_qty)) * 100) / 100;
         return `<tr>
-          <td><b>${esc(x.sku)}</b></td>
-          <td><b>${esc(x.name)}</b>${x.notes ? `<div class="muted">${esc(x.notes)}</div>` : ""}</td>
+          <td><b>${esc(x.name)}</b></td>
           <td>${esc(x.category)}</td>
-          <td>${esc(x.color || "—")}</td>
-          <td><b>${x.branch_qty}</b> ${esc(x.unit)} <div class="muted">حد: ${x.min_branch_qty}</div></td>
-          <td><b>${x.warehouse_qty}</b> ${esc(x.unit)} <div class="muted">حد: ${x.min_warehouse_qty}</div></td>
+          <td><b>${x.branch_qty}</b> ${esc(x.unit)}</td>
+          <td><b>${x.warehouse_qty}</b> ${esc(x.unit)}</td>
           <td><b>${total}</b> ${esc(x.unit)}</td>
           <td>${statusBadge}</td>
           <td class="row" style="gap:6px">
@@ -419,7 +412,7 @@
             ${canManageStock ? `<button type="button" class="secondary" data-edit="${x.id}">تعديل</button>` : ""}${isAdmin ? `<button type="button" class="danger" data-del="${x.id}">حذف</button>` : ""}
           </td>
         </tr>`;
-      }).join("") : `<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">لا توجد أصناف مطابقة لاسم البحث.</td></tr>`;
+      }).join("") : `<tr><td colspan="7" class="muted" style="text-align:center;padding:24px">لا توجد أصناف بهذا الاسم.</td></tr>`;
     }
 
     function renderMovements() {
@@ -488,12 +481,12 @@
         const bal=x.unit==="متر"?(Math.floor(cm/100)+"م "+cm%100+"سم"):(Number(x.warehouse_qty||0)+" "+(x.unit||""));
         const option=document.createElement("option");
         option.value=String(x.id);
-        option.textContent=String(x.name||"صنف بدون اسم")+" — "+String(x.color||"بدون لون")+" | "+String(x.sku||"")+" | الرصيد: "+bal;
+        option.textContent=String(x.name||"صنف بدون اسم");
         itemSelect.appendChild(option);
       });
       if(selectedItemId && itemOptions.some(x=>String(x.id)===selectedItemId))itemSelect.value=selectedItemId;
       $("cartelaCatalogOptions").innerHTML=(state.catalog||[]).filter(c=>c.category==="كارتلات").map(c=>`<option value="${esc(c.name)}"></option>`).join("");
-      $("warehouseCatalogOptions").innerHTML=itemOptions.map(x=>`<option value="${esc(String(x.name||"")+" — "+String(x.color||"بدون لون")+" ["+String(x.sku||"")+"]")}"></option>`).join("");
+      $("warehouseCatalogOptions").innerHTML=itemOptions.map(x=>`<option value="${esc(String(x.name||""))}"></option>`).join("");
       $("whSales").innerHTML=state.salespeople.map(x=>'<option>'+esc(x)+'</option>').join("");
       updateWarehouseEntry();
       const labels={commercial_cartela:"كارتلات تجاري",consumer_cartela:"كارتلات استهلاكي",fabric_roll:"توب قماش",cut_return:"تقطيع راجع"};
