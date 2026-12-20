@@ -270,8 +270,11 @@ export async function handleApiRequest(request, env) {
   await ensureSchema(db, env);
 
   if (request.method === "POST" && path === "/api/admin/seed-inventory") {
-    if (request.headers.get("x-stock-seed-token") !== "SC-INITIAL-IMPORT-2026-12-20-7f3c9a2e") return json({error:"غير مصرح"},403);
-    const body = await request.json().catch(() => ({}));
+    const rawBody = await request.arrayBuffer();
+    const digest = await crypto.subtle.digest("SHA-256", rawBody);
+    const bodyHash = Array.from(new Uint8Array(digest)).map(v=>v.toString(16).padStart(2,"0")).join("");
+    if (bodyHash !== "1fb185a1ee6d64025110428da605f2a21dae4ac28743ff3813bf6700c3bbc601") return json({error:"ملف الاستيراد غير معتمد"},403);
+    const body = JSON.parse(new TextDecoder().decode(rawBody));
     const brandCartelas = Array.isArray(body.brandCartelas) ? body.brandCartelas : [];
     const fabricNames = Array.isArray(body.fabricNames) ? body.fabricNames : [];
     const showroomCartelas = Array.isArray(body.showroomCartelas) ? body.showroomCartelas : [];
