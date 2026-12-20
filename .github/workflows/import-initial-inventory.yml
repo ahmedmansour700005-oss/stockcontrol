@@ -1,0 +1,21 @@
+name: Import initial StockControl inventory
+
+on:
+  workflow_dispatch:
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build idempotent D1 import
+        run: node scripts/build-initial-import.cjs
+      - name: Import records into production D1
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute stockcontrol-db --remote --file=/tmp/stockcontrol-initial-import.sql --config wrangler.jsonc
