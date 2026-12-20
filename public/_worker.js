@@ -269,6 +269,63 @@ export async function handleApiRequest(request, env) {
 
   await ensureSchema(db, env);
 
+  if (request.method === "POST" && path === "/api/admin/seed-inventory") {
+    if (request.headers.get("x-stock-seed-token") !== "SC-INITIAL-IMPORT-2026-12-20-7f3c9a2e") return json({error:"غير مصرح"},403);
+    const body = await request.json().catch(() => ({}));
+    const brandCartelas = Array.isArray(body.brandCartelas) ? body.brandCartelas : [];
+    const fabricNames = Array.isArray(body.fabricNames) ? body.fabricNames : [];
+    const showroomCartelas = Array.isArray(body.showroomCartelas) ? body.showroomCartelas : [];
+    const coloredFabrics = Array.isArray(body.coloredFabrics) ? body.coloredFabrics : [];
+    await db.prepare("CREATE TABLE IF NOT EXISTS seed_import_log(marker TEXT PRIMARY KEY, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    const actor = await db.prepare("SELECT id,name FROM users WHERE email='admin@stockcontrol.local' LIMIT 1").first() || await db.prepare("SELECT id,name FROM users ORDER BY id LIMIT 1").first();
+    if (!actor) return json({error:"لم يتم العثور على حساب إداري لتسجيل الاستيراد"},500);
+    const norm = v => normalizeArabicKey(String(v||""));
+    const itemMap = new Map();
+    const add = (name,stockCategory,category,color,unit) => {
+      const key=[stockCategory,norm(name),norm(color)].join("|");
+      if(!itemMap.has(key))itemMap.set(key,{name,stockCategory,category,color,unit});
+    };
+    for(const x of brandCartelas)add(x.name,"cartelas","كارتلات","","قطعة");
+    for(const name of fabricNames)add(name,"full_rolls","أقمشة","","متر");
+    for(const name of showroomCartelas)add(name,"cartelas","كارتلات","","قطعة");
+    for(const x of coloredFabrics)add(x.name,"full_rolls","أقمشة",x.color||"","متر");
+    let itemsCreated=0,itemsExisting=0,catalogCreated=0,lotsCreated=0,leatherTotal=0,cartonTotal=0;
+    const ids=new Map();
+    for(const x of itemMap.values()){
+      let item=await db.prepare("SELECT id FROM items WHERE stock_category=? AND lower(name)=lower(?) AND lower(color)=lower(?) ORDER BY id LIMIT 1").bind(x.stockCategory,x.name,x.color).first();
+      if(!item){
+        const sku="SEED-"+randomHex(10).toUpperCase();
+        const ins=await db.prepare("INSERT INTO items(sku,name,category,color,unit,branch_qty,warehouse_qty,min_branch_qty,min_warehouse_qty,stock_category) VALUES(?,?,?,?,?,0,0,0,0,?)").bind(sku,x.name,x.category,x.color,x.unit,x.stockCategory).run();
+        item={id:Number(ins.meta?.last_row_id||0)};itemsCreated++;
+      } else itemsExisting++;
+      ids.set([x.stockCategory,norm(x.name),norm(x.color)].join("|"),Number(item.id));
+    }
+    const showroomNames=new Map();
+    for(const x of brandCartelas)showroomNames.set(norm(x.name),x.name);
+    for(const x of showroomCartelas)showroomNames.set(norm(x),x);
+    for(const name of showroomNames.values()){
+      const result=await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,'كارتلات',?,?)").bind(name,actor.id,actor.name).run();
+      catalogCreated+=Number(result.meta?.changes||0);
+    }
+    for(const x of brandCartelas){
+      const itemId=ids.get(["cartelas",norm(x.name),""].join("|"));
+      for(const [material,qty] of [["leather",Number(x.leather)||0],["carton",Number(x.carton)||0]]){
+        if(qty<=0)continue;
+        const marker="SEED-INITIAL-"+randomHex(12).toUpperCase()+"-"+material;
+        const existing=await db.prepare("SELECT id FROM warehouse_lots WHERE item_id=? AND permission_no LIKE ? LIMIT 1").bind(itemId,"SEED-INITIAL-%-"+material).first();
+        const already=await db.prepare("SELECT marker FROM seed_import_log WHERE marker=?").bind(norm(x.name)+"|"+material).first();
+        if(already)continue;
+        const lot=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,cartela_material,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'commercial_cartela',?,?, '',?,0,?,?)").bind(itemId,material,marker,qty,actor.id,actor.name).run();
+        await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,itemId).run();
+        await db.prepare("INSERT INTO seed_import_log(marker) VALUES(?)").bind(norm(x.name)+"|"+material).run();
+        await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,0,?,'',?,?,?)").bind(Number(lot.meta?.last_row_id||0),itemId,qty,marker,actor.id,actor.name,"رصيد افتتاحي من ملف Excel — "+(material==="leather"?"جلد":"كرتون")).run();
+        lotsCreated++;
+        if(material==="leather")leatherTotal+=qty;else cartonTotal+=qty;
+      }
+    }
+    return json({ok:true,itemsCreated,itemsExisting,showroomNames:showroomNames.size,catalogCreated,lotsCreated,leatherTotal,cartonTotal,fabricNames:fabricNames.length,showroomCartelas:showroomCartelas.length,coloredFabrics:coloredFabrics.length});
+  }
+
   if (request.method === "GET" && path === "/api/me") {
     const user = await getSessionUser(request, db);
     return json({ user });
