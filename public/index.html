@@ -911,7 +911,7 @@
           const li=head.findIndex(v=>["جلد","leather"].includes(v)),ci=head.findIndex(v=>["كرتون","كارتون","carton"].includes(v));
           if(ni<0||li<0||ci<0)throw new Error("شيت الماركات لازم يحتوي: اسم الماركة | جلد | كرتون.");
           const merged=new Map();
-          for(const row of matrix.slice(1)){const name=String(row[ni]??"").trim();if(!name)continue;const k=normName(name);const x=merged.get(k)||{name,category:"كارتلات",color:"",unit:"قطعة",leather_quantity:0,carton_quantity:0};x.leather_quantity+=toQty(row[li]);x.carton_quantity+=toQty(row[ci]);merged.set(k,x);}
+          for(const row of matrix.slice(1)){const name=String(row[ni]??"").trim();if(!name)continue;const k=normName(name);const x=merged.get(k)||{name,category:"كارتلات",color:"",unit:"قطعة",leather_quantity:0,carton_quantity:0};x.leather_quantity+=toQtyForWorkbook(row[li]);x.carton_quantity+=toQtyForWorkbook(row[ci]);merged.set(k,x);}
           const rows=[...merged.values()];if(rows.length){results.push(await api("/api/items/import",{rows,stock_category:"cartelas"}));results.push(await api("/api/catalog/import",{category:"كارتلات",rows:rows.map(x=>({name:x.name}))}));importedCartelas+=rows.length;}
         }
         const fabricSheet=wb.SheetNames.find(n=>["الأقمشة","اقمشة","الأقمشه"].includes(String(n).trim()));
