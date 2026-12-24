@@ -688,7 +688,7 @@ export async function handleApiRequest(request, env) {
   };
 
   if (request.method === "POST" && path === "/api/admin/edit-movement") {
-    if (!isFullManager) return json({error:"تعديل الحركات متاح للإدارة فقط"},403);
+    if (!["admin","stock_manager","warehouse"].includes(user.role)) return json({error:"تعديل الحركات متاح لموظفي المخزون والإدارة فقط"},403);
     const b=await request.json().catch(()=>({}));
     const id=Number(b.id||0), qty=num(b.qty,NaN), permit=clean(b.permission_no,80), salesperson=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), note=clean(b.note,300), reason=clean(b.reason,300);
     if(!id||!Number.isFinite(qty)||qty<0||!permit||!VALID_SALESPEOPLE.has(salesperson)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||!reason) return json({error:"راجع الكمية ورقم الإذن والسيلز والتاريخ وسبب التعديل"},400);
@@ -716,7 +716,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/admin/delete-movement") {
-    if (!isFullManager) return json({error:"الحذف متاح للإدارة فقط"},403);
+    if (!["admin","stock_manager","warehouse"].includes(user.role)) return json({error:"الحذف متاح لموظفي المخزون والإدارة فقط"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.id||0), reason=clean(b.reason,300);
     if(!id||!reason)return json({error:"حدد الحركة وسبب الحذف"},400);
     const m=await db.prepare("SELECT * FROM movements WHERE id=?").bind(id).first();
