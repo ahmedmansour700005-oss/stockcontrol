@@ -410,7 +410,7 @@
       const cat = $("catFilter").value;
       const al = $("alertFilter").value;
       const stockCat=$("stockCategoryFilter")?.value||"";
-      const isAdmin=["admin","stock_manager"].includes(state.user?.role);
+      const isAdmin=["admin","stock_manager","warehouse"].includes(state.user?.role);
       const canManageStock = ["admin", "warehouse", "stock_manager"].includes(state.user?.role);
       if(!q) {
         $("itemsBody").innerHTML='<tr><td colspan="8" class="muted" style="text-align:center;padding:28px">ابحث باسم الصنف لعرضه.</td></tr>';
@@ -459,7 +459,7 @@
         <td>${esc(m.permission_no || "—")}</td>
         <td>${esc(m.salesperson || "—")}</td>
         <td>${esc(m.actor_name || m.actor_email)}</td>
-        <td>${esc(m.note || "—")}</td><td>${["admin","stock_manager"].includes(state.user?.role) ? '<button type="button" class="secondary" data-admin-edit-movement="' + m.id + '">تعديل الحركة</button> <button type="button" class="danger" data-admin-delete-movement="' + m.id + '">حذف الحركة</button>' : "—"}</td>
+        <td>${esc(m.note || "—")}</td><td>${["admin","stock_manager","warehouse"].includes(state.user?.role) ? '<button type="button" class="secondary" data-admin-edit-movement="' + m.id + '">تعديل الحركة</button> <button type="button" class="danger" data-admin-delete-movement="' + m.id + '">حذف الحركة</button>' : "—"}</td>
       </tr>`).join("") : `<tr><td colspan="12" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
     }
 
@@ -538,7 +538,7 @@
         if(isCartela&&!eventQuery)return false;
         return !isCartela||String(e.item_name||"").toLocaleLowerCase().includes(eventQuery);
       });
-      $("warehouseEventsBody").innerHTML=visibleEvents.map(e=>'<tr><td>'+esc(e.movement_date||e.created_at||"—")+'</td><td>'+esc(e.item_name)+'</td><td>'+eventLabels[e.event_type]+'</td><td>'+(e.length_cm?Math.floor(e.length_cm/100)+" م "+e.length_cm%100+" سم":e.quantity)+'</td><td>'+esc(e.permission_no||"—")+'</td><td>'+esc(e.salesperson||"—")+'</td><td>'+esc(e.actor_name||"—")+'</td><td>'+(state.user?.role==="admin"?'<button class="danger" data-admin-delete-event="'+e.id+'">حذف الإذن</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="8">'+(eventQuery?"لا توجد حركات كارتلات بهذا الاسم":"حركات الكارتلات مخفية. ابحث باسم الكارتلة لعرضها.")+'</td></tr>';
+      $("warehouseEventsBody").innerHTML=visibleEvents.map(e=>'<tr><td>'+esc(e.movement_date||e.created_at||"—")+'</td><td>'+esc(e.item_name)+'</td><td>'+eventLabels[e.event_type]+'</td><td>'+(e.length_cm?Math.floor(e.length_cm/100)+" م "+e.length_cm%100+" سم":e.quantity)+'</td><td>'+esc(e.permission_no||"—")+'</td><td>'+esc(e.salesperson||"—")+'</td><td>'+esc(e.actor_name||"—")+'</td><td>'+(["admin","stock_manager","warehouse"].includes(state.user?.role)?'<button class="danger" data-admin-delete-event="'+e.id+'">حذف الإذن</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="8">'+(eventQuery?"لا توجد حركات كارتلات بهذا الاسم":"حركات الكارتلات مخفية. ابحث باسم الكارتلة لعرضها.")+'</td></tr>';
     }
     function getStandType(n){return (state.standTypes||[]).find(x=>Number(x.stand_no)===Number(n))?.stand_type||"تنجيد";}
     function renderStands(){
@@ -551,7 +551,7 @@
       const standSelect=$("standNo"),currentStand=standSelect.value;
       standSelect.innerHTML=Array.from({length:12},(_,i)=>{const n=i+1;return '<option value="'+n+'">'+n+' — '+esc(getStandType(n))+'</option>';}).join("");
       standSelect.value=currentStand||"1";
-      const isAdmin=["admin","stock_manager"].includes(state.user?.role);
+      const isAdmin=["admin","stock_manager","warehouse"].includes(state.user?.role);
       $("standConfigPanel").classList.toggle("hidden",!isAdmin);
       if(isAdmin)$("standTypeSettings").innerHTML=Array.from({length:11},(_,i)=>{const n=i+1,v=getStandType(n);return '<div><label>الستاند رقم '+n+'</label><select data-stand-type="'+n+'">'+["ستاير خفيف","ستاير تقيل","حرير","تنجيد","كوشن","استاند مجمع"].map(t=>'<option value="'+t+'" '+(t===v?'selected':'')+'>'+t+'</option>').join("")+'</select></div>';}).join("");
     }
@@ -561,7 +561,7 @@
     }
 
     function renderUsers() {
-      if (!["admin","stock_manager"].includes(state.user?.role)) return;
+      if (!["admin","stock_manager","warehouse"].includes(state.user?.role)) return;
       const roles = ["warehouse","showroom_returns","stock_manager","admin","branch"];
       $("usersBody").innerHTML = (state.users || []).map(u => `<tr>
         <td><b>${esc(u.name)}</b></td>
