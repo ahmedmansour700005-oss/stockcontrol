@@ -676,8 +676,7 @@
         <h3 style="margin-top:0">${item ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}</h3>
         <form id="itemModalForm" class="form-grid">
           <div><label>كود الصنف (اختياري — يتولد تلقائيًا)</label><input id="mSku" value="${esc(x.sku)}" placeholder="اتركه فارغًا للتوليد التلقائي"></div>
-          <div style="grid-column:1/-1"><label>ابحث عن اسم القماش في الكتالوج (أو اكتب اسمًا جديدًا)</label><input id="mCatalogSearch" list="fabricCatalogOptions" placeholder="اكتب اسم القماش للبحث..." autocomplete="off"><datalist id="fabricCatalogOptions">${(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("")}</datalist><div class="muted">اختيار اسم من النتائج يحدد التصنيف تلقائيًا. لو مش موجود، اكتب الاسم يدويًا.</div></div>
-          <div><label>اسم الصنف</label><input id="mName" required value="${esc(x.name)}"></div>
+          <div style="grid-column:1/-1"><label>اسم الصنف — اكتب للبحث أو اختر من أسماء الكتالوج</label><input id="mName" list="fabricCatalogOptions" required value="${esc(x.name)}" placeholder="ابدأ بكتابة اسم القماش..." autocomplete="off"><datalist id="fabricCatalogOptions">${(state.catalog||[]).map(c=>`<option value="${esc(c.name)}"></option>`).join("")}</datalist><div class="muted">نفس خانة اسم الصنف تعرض اقتراحات الكتالوج أثناء الكتابة، ويمكنك إدخال اسم جديد يدويًا.</div></div>
           <div><label>فئة المخزون</label><select id="mStockCategory"><option value="full_rolls" ${x.stock_category==="full_rolls"||!x.stock_category?"selected":""}>أتـواب كاملة</option><option value="cartelas" ${x.stock_category==="cartelas"?"selected":""}>كارتلات</option><option value="cut_fabric" ${x.stock_category==="cut_fabric"?"selected":""}>قماش تقطيع</option></select></div>
           <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","كارتلات","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
           <div><label>اللون</label><input id="mColor" value="${esc(x.color)}"></div>
@@ -693,7 +692,7 @@
       `);
       $("mCancel").onclick = closeModal;
       const updateInitialFields=()=>{const measured=["full_rolls","cut_fabric"].includes($("mStockCategory").value);if($("mInitialRollFields"))$("mInitialRollFields").classList.toggle("hidden",!measured);if($("mInitialQtyFields"))$("mInitialQtyFields").classList.toggle("hidden",measured);}; $("mStockCategory").onchange=updateInitialFields; updateInitialFields();
-      $("mCatalogSearch").onchange = () => { const hit=(state.catalog||[]).find(c=>c.name.toLocaleLowerCase() === $("mCatalogSearch").value.trim().toLocaleLowerCase()); if(hit){ $("mName").value=hit.name; $("mCat").value=hit.category==="تنجيد"?"قماش تنجيد":hit.category==="ستاير"?"ستائر":"كارتلات"; } };
+      $("mName").onchange = () => { const hit=(state.catalog||[]).find(c=>c.name.toLocaleLowerCase() === $("mName").value.trim().toLocaleLowerCase()); if(hit){ $("mName").value=hit.name; $("mCat").value=hit.category==="تنجيد"?"قماش تنجيد":hit.category==="ستاير"?"ستائر":"كارتلات"; } };
       $("itemModalForm").onsubmit = async e => {
         e.preventDefault();
         try {
