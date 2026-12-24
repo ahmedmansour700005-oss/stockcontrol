@@ -447,7 +447,7 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/items/save") {
-    if (!["admin","warehouse"].includes(user.role)) return json({ error: "مسؤولو المخزون أو الأدمن فقط يمكنهم إضافة وتعديل الأصناف" }, 403);
+    if (!["admin","warehouse","stock_manager"].includes(user.role)) return json({ error: "مسؤولو المخزون أو الأدمن فقط يمكنهم إضافة وتعديل الأصناف" }, 403);
     const body = await request.json().catch(() => ({}));
     const id = Number(body.id || 0);
     let sku = clean(body.sku, 60).toUpperCase();
@@ -464,7 +464,7 @@ export async function handleApiRequest(request, env) {
     if (initialLengthCm > 99) return json({ error: "السنتيمترات يجب أن تكون من 0 إلى 99" }, 400);
     const initialLengthTotalCm = initialLengthM * 100 + initialLengthCm;
     const hasInitialLength = body.initial_length_m !== undefined || body.initial_length_cm !== undefined;
-    const warehouseQty = stockCategory === "full_rolls" ? (hasInitialLength ? initialLengthTotalCm / 100 : Math.max(0,num(body.warehouse_qty,0))) : Math.max(0,num(body.initial_quantity,body.warehouse_qty||0));
+    const warehouseQty = ["full_rolls","cut_fabric"].includes(stockCategory) ? (hasInitialLength ? initialLengthTotalCm / 100 : Math.max(0,num(body.warehouse_qty,0))) : Math.max(0,num(body.initial_quantity,body.warehouse_qty||0));
     const minBranch = Math.max(0, num(body.min_branch_qty, 10));
     const minWarehouse = Math.max(0, num(body.min_warehouse_qty, 20));
     const costPrice = Math.max(0, num(body.cost_price, 0));
@@ -490,15 +490,15 @@ export async function handleApiRequest(request, env) {
     const keyName=normalizeArabicKey(name), keyColor=normalizeArabicKey(color), keyCategory=normalizeArabicKey(category);
     const duplicate=candidates.find(x=>Number(x.id)!==id&&normalizeArabicKey(x.name)===keyName&&normalizeArabicKey(x.color)===keyColor&&normalizeArabicKey(x.category)===keyCategory);
     if(!id&&duplicate){
-      const addQty=stockCategory==='full_rolls'?initialLengthTotalCm/100:Math.max(0,num(body.initial_quantity,0));
-      if(stockCategory!=="full_rolls"&&addQty>0){
+      const addQty=["full_rolls","cut_fabric"].includes(stockCategory)?initialLengthTotalCm/100:Math.max(0,num(body.initial_quantity,0));
+      if(!["full_rolls","cut_fabric"].includes(stockCategory)&&addQty>0){
         const lotType=stockCategory==="cartelas"?"commercial_cartela":"cut_return";
         const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'إضافة على صنف موجود','',?,0,?,?)").bind(duplicate.id,lotType,addQty,user.id,user.name).run();
         const lotId=Number(lr.meta?.last_row_id||0);
         await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,0,'إضافة على صنف موجود','',?,?,?)").bind(lotId,duplicate.id,addQty,user.id,user.name,"زيادة رصيد على الصنف الموجود").run();
       }
-      if(stockCategory==='full_rolls'&&initialLengthTotalCm>0){
-        const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','إضافة على صنف موجود','',0,?,?,?)").bind(duplicate.id,initialLengthTotalCm,user.id,user.name).run();
+      if(["full_rolls","cut_fabric"].includes(stockCategory)&&initialLengthTotalCm>0){
+        const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'إضافة على صنف موجود','',0,?,?,?)").bind(duplicate.id,stockCategory==="cut_fabric"?"cut_return":"fabric_roll",initialLengthTotalCm,user.id,user.name).run();
         const lotId=Number(lr.meta?.last_row_id||0);
         await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'إضافة على صنف موجود','',?,?,?)").bind(lotId,duplicate.id,initialLengthTotalCm,user.id,user.name,'زيادة رصيد على الصنف الموجود').run();
       }
@@ -516,7 +516,7 @@ export async function handleApiRequest(request, env) {
       ).bind(sku, name, category, stockCategory, color, unit, branchQty, warehouseQty, minBranch, minWarehouse, costPrice, sellPrice, notes).run();
       const newId = Number(res.meta?.last_row_id || 0);
       if (newId) { const catalogCategory = category === "قماش تنجيد" || category === "تنجيد" ? "تنجيد" : category === "كارتلات" ? "كارتلات" : "ستاير"; await db.prepare("INSERT OR IGNORE INTO fabric_catalog(name,category,created_by_id,created_by_name) VALUES(?,?,?,?)").bind(name,catalogCategory,user.id,user.name).run(); }
-      if (newId && stockCategory !== "full_rolls" && warehouseQty > 0) {
+      if (newId && !["full_rolls","cut_fabric"].includes(stockCategory) && warehouseQty > 0) {
         const lotType=stockCategory==="cartelas"?"commercial_cartela":"cut_return";
         const lotResult=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'رصيد افتتاحي','',?,0,?,?)").bind(newId,lotType,warehouseQty,user.id,user.name).run();
         const lotId=Number(lotResult.meta?.last_row_id||0);
@@ -524,8 +524,8 @@ export async function handleApiRequest(request, env) {
       }
       if (newId && initialLengthTotalCm > 0) {
         const lotResult = await db.prepare(
-          "INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,'fabric_roll','رصيد افتتاحي','',0,?,?,?)"
-        ).bind(newId, initialLengthTotalCm, user.id, user.name).run();
+          "INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'رصيد افتتاحي','',0,?,?,?)"
+        ).bind(newId, stockCategory==="cut_fabric"?"cut_return":"fabric_roll", initialLengthTotalCm, user.id, user.name).run();
         const lotId = Number(lotResult.meta?.last_row_id || 0);
         await db.prepare(
           "INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'رصيد افتتاحي','',?,?,?)"
@@ -847,7 +847,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
     if(!["admin","warehouse","stock_manager"].includes(user.role)) return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})); let itemId=Number(b.item_id||0); const type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
-    if((!itemId&&!clean(b.item_name,160))||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
+    if((!itemId&&!clean(b.item_name,160))||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(["fabric_roll","cut_return"].includes(type)?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     let item=itemId?await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first():null;
     if(!item && clean(b.item_name,160)){
       const itemName=clean(b.item_name,160);
@@ -862,9 +862,9 @@ export async function handleApiRequest(request, env) {
       } else itemId=item.id;
     }
     if(!item)return json({error:"اختار الصنف من الكتالوج أو أضفه أولًا"},400);
-    const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name,movement_date) VALUES(?,?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name,movementDate).run(), lot=Number(r.meta?.last_row_id||0);
-    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'inbound',?,?,?,?,?,?,?,?)").bind(lot,itemId,qty||0,cm,permit,sales,user.id,user.name,"إذن دخول",movementDate).run();
-    {const added=type==="fabric_roll"?cm/100:qty,before=num(item.warehouse_qty),after=num(before+added);await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,itemId).run();await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(itemId,added,item.branch_qty,item.branch_qty,before,after,"إذن "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();}
+    const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name,movement_date) VALUES(?,?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,["fabric_roll","cut_return"].includes(type)?0:qty,["fabric_roll","cut_return"].includes(type)?cm:0,user.id,user.name,movementDate).run(), lot=Number(r.meta?.last_row_id||0);
+    await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note,movement_date) VALUES(?,?,'inbound',?,?,?,?,?,?,?,?)").bind(lot,itemId,["fabric_roll","cut_return"].includes(type)?0:qty,cm,permit,sales,user.id,user.name,"إذن دخول",movementDate).run();
+    {const added=["fabric_roll","cut_return"].includes(type)?cm/100:qty,before=num(item.warehouse_qty),after=num(before+added);await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,itemId).run();await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'in_warehouse',?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(itemId,added,item.branch_qty,item.branch_qty,before,after,"إذن "+permit+" — "+sales,user.email,user.name,permit,sales,movementDate).run();}
     return json({ok:true,id:lot});
   }
 
@@ -904,7 +904,7 @@ export async function handleApiRequest(request, env) {
     if(!itemId||cm<=0||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate))return json({error:"أكمل الصنف وطول القص والإذن والسيلز والتاريخ"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
     if(!item||Math.round(num(item.warehouse_qty)*100)<cm)return json({error:"الرصيد الإجمالي للصنف لا يكفي عملية القص"},409);
-    const lots=(await db.prepare("SELECT * FROM warehouse_lots WHERE item_id=? AND stock_type='fabric_roll' AND length_cm>0 ORDER BY id").bind(itemId).all()).results||[];
+    const lots=(await db.prepare("SELECT * FROM warehouse_lots WHERE item_id=? AND stock_type IN ('fabric_roll','cut_return') AND length_cm>0 ORDER BY id").bind(itemId).all()).results||[];
     const total=lots.reduce((n,l)=>n+Number(l.length_cm||0),0);
     if(total<cm)return json({error:"رصيد التوبات المسجلة أقل من الرصيد الإجمالي. راجع أرصدة التوبات قبل القص."},409);
     let remaining=cm;
@@ -924,7 +924,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/warehouse/cut") {
     if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),movementDate=clean(b.movement_date,10);
-    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type='fabric_roll'").bind(id).first();
+    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type IN ('fabric_roll','cut_return')").bind(id).first();
     if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate))return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item||num(item.warehouse_qty)<cm/100)return json({error:"رصيد الصنف الإجمالي لا يسمح بعملية القص"},409);
     await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cm,id).run();
@@ -1036,7 +1036,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
     if(!["admin","warehouse"].includes(user.role)) return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})), itemId=Number(b.item_id||0), type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
-    if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(type==="fabric_roll"?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
+    if(!itemId||!["commercial_cartela","consumer_cartela","fabric_roll","cut_return"].includes(type)||!permit||!VALID_SALESPEOPLE.has(sales)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||(["fabric_roll","cut_return"].includes(type)?cm<=0:(!Number.isFinite(qty)||qty<=0))) return json({error:"أكمل الصنف والنوع ورقم الإذن والسيلز والكمية أو الطول"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first(); if(!item)return json({error:"الصنف غير موجود"},404);
     const r=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,?,?,?,?,?,?)").bind(itemId,type,permit,sales,type==="fabric_roll"?0:qty,type==="fabric_roll"?cm:0,user.id,user.name).run(), lot=Number(r.meta?.last_row_id||0);
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,?,?,?,?,?,?,?)").bind(lot,itemId,qty||0,cm,permit,sales,user.id,user.name,"إذن دخول").run();
@@ -1047,7 +1047,7 @@ export async function handleApiRequest(request, env) {
     if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.lot_id||0), qty=num(b.quantity,NaN), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();
-    if(!lot||lot.stock_type==="fabric_roll"||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!sales)return json({error:"الكمية أو بيانات الصرف غير صحيحة"},400);
+    if(!lot||["fabric_roll","cut_return"].includes(lot.stock_type)||!Number.isFinite(qty)||qty<=0||qty>num(lot.quantity)||!permit||!sales)return json({error:"الكمية أو بيانات الصرف غير صحيحة"},400);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item||num(item.warehouse_qty)<qty)return json({error:"رصيد المخزن غير كافٍ"},400);
     await db.prepare("UPDATE warehouse_lots SET quantity=quantity-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,id).run();
     await db.prepare("UPDATE items SET warehouse_qty=warehouse_qty-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(qty,item.id).run();
@@ -1057,7 +1057,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "POST" && path === "/api/warehouse/cut") {
     if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100);
-    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type='fabric_roll'").bind(id).first();
+    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type IN ('fabric_roll','cut_return')").bind(id).first();
     if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!sales)return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
     await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cm,id).run();
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'cut',?,?,?,?,?,?)").bind(id,lot.item_id,cm,permit,sales,user.id,user.name,clean(b.note,300)).run();
