@@ -737,47 +737,61 @@ export async function handleApiRequest(request, env) {
   }
 
   if (request.method === "POST" && path === "/api/admin/delete-warehouse-event") {
-    if (!isFullManager) return json({error:"الحذف متاح للإدارة فقط"},403);
+    if (!["admin","stock_manager","warehouse"].includes(user.role)) return json({error:"الحذف متاح لموظفي المخزون والإدارة فقط"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.id||0), reason=clean(b.reason,300);
     if(!id||!reason)return json({error:"حدد الإذن وسبب الحذف"},400);
     const ev=await db.prepare("SELECT * FROM warehouse_events WHERE id=?").bind(id).first();
     if(!ev)return json({error:"الإذن غير موجود"},404);
-    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(ev.lot_id).first();
+    const lot=ev.lot_id?await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(ev.lot_id).first():null;
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(ev.item_id).first();
-    if(!lot||!item)return json({error:"بيانات الدفعة أو الصنف غير مكتملة"},409);
+    if(!item)return json({error:"بيانات الصنف غير مكتملة"},409);
     if(ev.event_type==="inbound"){
-      const later=await db.prepare("SELECT id FROM warehouse_events WHERE lot_id=? AND id<>? LIMIT 1").bind(ev.lot_id,id).first();
-      if(later)return json({error:"لا يمكن حذف إذن الدخول لأن عليه عمليات صرف أو قص. احذف العمليات التابعة أولًا."},409);
-      const inboundQty=["fabric_roll","cut_return"].includes(lot.stock_type)?num(ev.length_cm)/100:num(ev.quantity);
-      const next=num(item.warehouse_qty)-inboundQty;
-      if(next < -0.0001)return json({error:"الرصيد الحالي لا يسمح بعكس إذن الدخول"},409);
-      await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
+      if(!lot)return json({error:"دفعة المخزن غير موجودة بالفعل؛ حدّث الصفحة لمزامنة السجل"},409);
+      const activeLoan=await db.prepare("SELECT id FROM warehouse_cartela_loans WHERE lot_id=? AND status='out' LIMIT 1").bind(lot.id).first();
+      if(activeLoan)return json({error:"لا يمكن حذف إذن دفعة كارتلة معارة حاليًا؛ أعدها أولًا"},409);
+      // حذف الإذن يعني حذف الدفعة كلها، بما فيها أي قص/صرف تابع لها،
+      // ثم إعادة بناء رصيد الصنف من الدفعات الباقية بدل طرح قيمة قديمة من رصيد غير متزامن.
+      const lotEvents=await db.prepare("SELECT id,event_type,permission_no,salesperson FROM warehouse_events WHERE lot_id=?").bind(lot.id).all();
+      const related=lotEvents.results||[];
+      for(const child of related){
+        if(child.event_type==="outbound"){
+          await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' ORDER BY id DESC LIMIT 1)").bind(item.id,child.permission_no||"").run();
+        }else if(child.event_type==="cut"){
+          await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note LIKE 'قص توب%' ORDER BY id DESC LIMIT 1)").bind(item.id,child.permission_no||"").run();
+        }
+      }
+      await db.prepare("DELETE FROM warehouse_events WHERE lot_id=?").bind(lot.id).run();
       await db.prepare("DELETE FROM warehouse_lots WHERE id=?").bind(lot.id).run();
-      await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
-      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='in_warehouse' AND note=? ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no,"إذن "+ev.permission_no+" — "+ev.salesperson).run();
-    } else if(ev.event_type==="outbound"){
-      const next=num(item.warehouse_qty)+num(ev.quantity);
+      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='in_warehouse' ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no||"").run();
+      const totals=await db.prepare("SELECT COALESCE(SUM(CASE WHEN stock_type IN ('fabric_roll','cut_return') THEN length_cm/100.0 ELSE quantity END),0) AS total FROM warehouse_lots WHERE item_id=?").bind(item.id).first();
+      const next=Number(num(totals?.total).toFixed(2));
       await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,item.id).run();
+    } else if(ev.event_type==="outbound"){
+      if(!lot)return json({error:"دفعة المخزن غير موجودة"},409);
+      const next=num(item.warehouse_qty)+num(ev.quantity);
       await db.prepare("UPDATE warehouse_lots SET quantity=quantity+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(num(ev.quantity),lot.id).run();
+      await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,item.id).run();
       await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
-      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note=? ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no,"إذن صرف "+ev.permission_no+" — "+ev.salesperson).run();
+      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no||"").run();
     } else if(ev.event_type==="cut"){
-      const restoreCm=num(ev.length_cm),before=num(item.warehouse_qty),after=num(before+restoreCm/100);
+      if(!lot)return json({error:"دفعة المخزن غير موجودة"},409);
+      const restoreCm=num(ev.length_cm),after=Number((num(item.warehouse_qty)+restoreCm/100).toFixed(2));
       await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm+?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(restoreCm,lot.id).run();
       await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(after,item.id).run();
       await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
-      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note LIKE ? ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no,"قص توب%").run();
+      await db.prepare("DELETE FROM movements WHERE id=(SELECT id FROM movements WHERE item_id=? AND permission_no=? AND type='sale_warehouse' AND note LIKE 'قص توب%' ORDER BY id DESC LIMIT 1)").bind(item.id,ev.permission_no||"").run();
     } else if(ev.event_type==="return_transfer"){
+      if(!lot)return json({error:"دفعة المرتجع غير موجودة"},409);
       const next=num(item.warehouse_qty)-num(ev.quantity);
       if(next < -0.0001)return json({error:"لا يمكن عكس تحويل المرتجع لأن الكمية لم تعد متاحة بالكامل"},409);
       await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
       await db.prepare("DELETE FROM warehouse_events WHERE id=?").bind(id).run();
       await db.prepare("DELETE FROM warehouse_lots WHERE id=?").bind(lot.id).run();
-      await db.prepare("DELETE FROM movements WHERE item_id=? AND note=?").bind(item.id,"تحويل مرتجع #"+clean(ev.note.match(/#(\d+)/)?.[1]||"",30)).run();
-      const retId=Number((ev.note.match(/#(\d+)/)||[])[1]||0);
+      await db.prepare("DELETE FROM movements WHERE item_id=? AND note=?").bind(item.id,"تحويل مرتجع #"+clean((ev.note||"").match(/#(\d+)/)?.[1]||"",30)).run();
+      const retId=Number(((ev.note||"").match(/#(\d+)/)||[])[1]||0);
       if(retId) await db.prepare("UPDATE returns SET transferred_at='',transferred_by_name='' WHERE id=?").bind(retId).run();
-    } else return json({error:"نوع الحركة غير مدعوم للحذف الآمن"},400);
-    await audit("delete","warehouse_permission",id,"حذف إذن "+ev.permission_no+" ("+ev.event_type+") للصنف "+item.name+" — "+reason+"؛ تم عكس أثره على المخزن");
+    } else return json({error:"نوع الحركة غير مدعوم للحذف"},400);
+    await audit("delete","warehouse_permission",id,"حذف إذن "+ev.permission_no+" ("+ev.event_type+") للصنف "+item.name+" — "+reason+"؛ تمت مزامنة رصيد الدفعات");
     return json({ok:true});
   }
 
