@@ -887,6 +887,43 @@ export async function handleApiRequest(request, env) {
     const cartelaLoans=(await db.prepare("SELECT l.*,i.name AS item_name,i.sku,i.color FROM warehouse_cartela_loans l JOIN items i ON i.id=l.item_id WHERE l.status='out' ORDER BY l.id DESC LIMIT 500").all()).results||[];
     return json({lots,events,cartelaLoans});
   }
+
+  if (request.method === "POST" && path === "/api/warehouse/lots/edit") {
+    if(!["admin","stock_manager","warehouse"].includes(user.role))return json({error:"التعديل متاح لموظفي المخزون والإدارة فقط"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=num(b.quantity,NaN),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100),date=clean(b.movement_date,10),reason=clean(b.reason,300);
+    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();if(!lot)return json({error:"الدفعة غير موجودة"},404);
+    const roll=["fabric_roll","cut_return"].includes(lot.stock_type),oldAmount=roll?Number(lot.length_cm||0):Number(lot.quantity||0),newAmount=roll?cm:qty;
+    if(!Number.isFinite(newAmount)||newAmount<0||!permit||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!reason)return json({error:"راجع الكمية ورقم الإذن والتاريخ وسبب التعديل"},400);
+    if(!roll&&(!Number.isFinite(qty)||!VALID_SALESPEOPLE.has(sales)))return json({error:"الكمية أو اسم السيلز غير صحيح"},400);
+    const ev=await db.prepare("SELECT * FROM warehouse_events WHERE lot_id=? ORDER BY id").bind(id).all(),events=ev.results||[];
+    if(events.length!==1||events[0].event_type!=="inbound")return json({error:"لا يمكن تعديل دفعة تم القص أو الصرف أو إرجاع جزء منها. استخدم تسوية الرصيد أو صحح الحركات التابعة أولًا."},409);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item)return json({error:"الصنف غير موجود"},404);
+    const delta=roll?(newAmount-oldAmount)/100:newAmount-oldAmount,next=Number((num(item.warehouse_qty)+delta).toFixed(2));
+    if(next< -0.0001)return json({error:"التعديل سيجعل رصيد المخزن بالسالب"},409);
+    await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
+    await db.prepare("UPDATE warehouse_lots SET quantity=?,length_cm=?,permission_no=?,salesperson=?,movement_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(roll?0:newAmount,roll?newAmount:0,permit,sales,date,id).run();
+    await db.prepare("UPDATE warehouse_events SET quantity=?,length_cm=?,permission_no=?,salesperson=?,movement_date=?,note=? WHERE id=?").bind(roll?0:newAmount,roll?newAmount:0,permit,sales,date,"تم تعديل الدفعة: "+reason,events[0].id).run();
+    await audit("edit","warehouse_lot",id,"تعديل دفعة "+item.name+"؛ "+oldAmount+" ← "+newAmount+"؛ "+reason);
+    return json({ok:true,warehouse_qty:Math.max(0,next)});
+  }
+  if (request.method === "POST" && path === "/api/warehouse/lots/delete") {
+    if(!["admin","stock_manager","warehouse"].includes(user.role))return json({error:"الحذف متاح لموظفي المخزون والإدارة فقط"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),reason=clean(b.reason,300);
+    if(!id||!reason)return json({error:"حدد الدفعة وسبب الحذف"},400);
+    const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();if(!lot)return json({error:"الدفعة غير موجودة"},404);
+    const ev=await db.prepare("SELECT * FROM warehouse_events WHERE lot_id=? ORDER BY id").bind(id).all(),events=ev.results||[];
+    if(events.length!==1||events[0].event_type!=="inbound")return json({error:"لا يمكن حذف دفعة تم القص أو الصرف أو إرجاع جزء منها. عالج الحركات التابعة أولًا."},409);
+    const loan=await db.prepare("SELECT id FROM warehouse_cartela_loans WHERE lot_id=? LIMIT 1").bind(id).first();if(loan)return json({error:"لا يمكن حذف دفعة مرتبطة بإعارة كارتلة"},409);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item)return json({error:"الصنف غير موجود"},404);
+    const roll=["fabric_roll","cut_return"].includes(lot.stock_type),amount=roll?Number(lot.length_cm||0)/100:Number(lot.quantity||0),next=Number((num(item.warehouse_qty)-amount).toFixed(2));
+    if(next< -0.0001)return json({error:"لا يمكن الحذف لأن رصيد الصنف أقل من كمية الدفعة"},409);
+    await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
+    await db.prepare("DELETE FROM warehouse_events WHERE lot_id=?").bind(id).run();
+    await db.prepare("DELETE FROM warehouse_lots WHERE id=?").bind(id).run();
+    await audit("delete","warehouse_lot",id,"حذف دفعة "+item.name+" وإذنها؛ الكمية "+amount+"؛ "+reason);
+    return json({ok:true,warehouse_qty:Math.max(0,next)});
+  }
+
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
     if(!["admin","warehouse","stock_manager"].includes(user.role)) return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})); let itemId=Number(b.item_id||0); const type=clean(b.stock_type,40), permit=clean(b.permission_no,80), sales=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), qty=num(b.quantity,NaN), cm=Math.floor(num(b.length_cm,0));
