@@ -400,7 +400,8 @@
       $("kpiGrid").innerHTML = [
         ["إجمالي الأصناف", s.totalItems || 0, ""],
         ["إجمالي رصيد الفرع", s.branchTotalQty || 0, ""],
-        ["إجمالي رصيد المخزن", s.warehouseTotalQty || 0, ""],
+        ["رصيد القماش بالمخزن", s.warehouseFabricTotalQty ?? s.warehouseTotalQty ?? 0, ""],
+        ["رصيد الكارتلات بالمخزن", s.warehouseCartelaTotalQty || 0, ""],
         ["نواقص المخزن", s.lowWarehouseCount || 0, s.lowWarehouseCount ? "color:#fcd34d" : "color:#6ee7b7"],
       ].map(([label, val, st]) => `<div class="kpi"><small>${label}</small><strong style="${st}">${val}</strong></div>`).join("");
     }
