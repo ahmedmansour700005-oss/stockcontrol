@@ -676,7 +676,7 @@ export async function handleApiRequest(request, env) {
     if (!isFullManager) return json({error:"تعديل الحركات متاح للإدارة فقط"},403);
     const b=await request.json().catch(()=>({}));
     const id=Number(b.id||0), qty=num(b.qty,NaN), permit=clean(b.permission_no,80), salesperson=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), note=clean(b.note,300), reason=clean(b.reason,300);
-    if(!id||!Number.isFinite(qty)||qty<0||!permit||!VALID_SALESPEOPLE.has(salesperson)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate)||!reason) return json({error:"راجع الكمية ورقم الإذن والسيلز والتاريخ وسبب التعديل"},400);
+    if(!id||!Number.isFinite(qty)||qty<0||!permit||!VALID_SALESPEOPLE.has(salesperson)||!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||!reason) return json({error:"راجع الكمية ورقم الإذن والسيلز والتاريخ وسبب التعديل"},400);
     const m=await db.prepare("SELECT * FROM movements WHERE id=?").bind(id).first();
     if(!m)return json({error:"الحركة غير موجودة"},404);
     const linked=await db.prepare("SELECT id FROM warehouse_events WHERE item_id=? AND permission_no=? LIMIT 1").bind(m.item_id,m.permission_no||"").first();
