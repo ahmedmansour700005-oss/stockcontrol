@@ -542,6 +542,21 @@ export async function handleApiRequest(request, env) {
     }
   }
 
+  if (request.method === "POST" && path === "/api/items/adjust-warehouse") {
+    if (!["admin","stock_manager","warehouse"].includes(user.role)) return json({error:"تعديل رصيد المخزن غير متاح لحسابك"},403);
+    const body=await request.json().catch(()=>({}));
+    const itemId=Number(body.item_id||0), quantity=num(body.quantity,NaN), reason=clean(body.reason,300);
+    if(!itemId||!Number.isFinite(quantity)||quantity<0||!reason)return json({error:"أدخل الرصيد الصحيح وسبب التسوية"},400);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(itemId).first();
+    if(!item)return json({error:"الصنف غير موجود"},404);
+    const before=num(item.warehouse_qty), calc=applyStockMovement(item,"adjust_warehouse",quantity);
+    if(calc.error)return json({error:calc.error},400);
+    await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(quantity,itemId).run();
+    await db.prepare("INSERT INTO movements(item_id,type,qty,before_branch,after_branch,before_warehouse,after_warehouse,note,actor_email,actor_name,permission_no,salesperson,movement_date) VALUES(?,'adjust_warehouse',?,?,?,?,?,?,?,?,?,?,date('now'))").bind(itemId,Math.abs(quantity-before),item.branch_qty,item.branch_qty,before,quantity,"تسوية رصيد مخزن: "+reason,user.email,user.name,"تسوية رصيد","").run();
+    await audit("adjust","warehouse_balance",itemId,"تعديل رصيد "+item.name+" من "+before+" إلى "+quantity+"؛ "+reason);
+    return json({ok:true,warehouse_qty:quantity});
+  }
+
   if (request.method === "POST" && path === "/api/items/delete") {
     if (!isFullManager) return json({ error: "الحذف متاح للإدارة فقط" }, 403);
     const body = await request.json().catch(() => ({}));
