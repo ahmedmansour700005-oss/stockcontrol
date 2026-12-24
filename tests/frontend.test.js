@@ -16,7 +16,7 @@ test("StockControl browser script has valid JavaScript syntax", async () => {
 test("stock action buttons have a scoped permission flag and return form handler matches its form id", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const renderItems = html.slice(html.indexOf("function renderItems()"), html.indexOf("function renderMovements()"));
-  assert.match(renderItems, /const canManageStock = \["admin", "warehouse"\]\.includes\(state\.user\?\.role\)/);
+  assert.match(renderItems, /const canManageStock = \["admin", "warehouse", "stock_manager"\]\.includes\(state\.user\?\.role\)/);
   assert.match(html, /<form id="returnForm"/);
   assert.match(html, /\$\("returnForm"\)\.onsubmit/);
   assert.doesNotMatch(html, /\$\("retForm"\)\.onsubmit/);
