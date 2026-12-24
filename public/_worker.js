@@ -404,7 +404,9 @@ export async function handleApiRequest(request, env) {
       totalItems: items.length,
       branchTotalQty: num(items.reduce((s, x) => s + num(x.branch_qty, 0), 0)),
       warehouseTotalQty: num(items.reduce((s, x) => s + num(x.warehouse_qty, 0), 0)),
-      lowWarehouseCount: items.filter(x => num(x.warehouse_qty, 0) <= num(x.min_warehouse_qty, 0)).length
+      warehouseFabricTotalQty: num(items.filter(x => (x.stock_category || (x.category === "كارتلات" ? "cartelas" : "full_rolls")) !== "cartelas").reduce((s, x) => s + num(x.warehouse_qty, 0), 0)),
+      warehouseCartelaTotalQty: num(items.filter(x => (x.stock_category || (x.category === "كارتلات" ? "cartelas" : "full_rolls")) === "cartelas").reduce((s, x) => s + num(x.warehouse_qty, 0), 0)),
+      lowWarehouseCount: items.filter(x => (x.stock_category || (x.category === "كارتلات" ? "cartelas" : "full_rolls")) !== "cartelas" && num(x.warehouse_qty, 0) <= num(x.min_warehouse_qty, 0)).length
     };
     if (user.role === "showroom") return json({user, summary:{totalCartelas:0}, items:[], movements:[], users:[]});
     return json({ user, summary, items, movements, users });
