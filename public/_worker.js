@@ -703,7 +703,7 @@ export async function handleApiRequest(request, env) {
     if(ev.event_type==="inbound"){
       const later=await db.prepare("SELECT id FROM warehouse_events WHERE lot_id=? AND id<>? LIMIT 1").bind(ev.lot_id,id).first();
       if(later)return json({error:"لا يمكن حذف إذن الدخول لأن عليه عمليات صرف أو قص. احذف العمليات التابعة أولًا."},409);
-      const inboundQty=lot.stock_type==="fabric_roll"?num(ev.length_cm)/100:num(ev.quantity);
+      const inboundQty=["fabric_roll","cut_return"].includes(lot.stock_type)?num(ev.length_cm)/100:num(ev.quantity);
       const next=num(item.warehouse_qty)-inboundQty;
       if(next < -0.0001)return json({error:"الرصيد الحالي لا يسمح بعكس إذن الدخول"},409);
       await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
