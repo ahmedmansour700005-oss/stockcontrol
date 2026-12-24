@@ -986,6 +986,16 @@ export async function handleApiRequest(request, env) {
     await audit("add","showroom_stand",stand,name+" × "+qty+" — ستاند "+stand+" — ترتيب "+Number(pos?.next||1));
     return json({ok:true,position_no:Number(pos?.next||1)});
   }
+  if (request.method === "POST" && path === "/api/showroom/stands/adjust") {
+    if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
+    const b=await request.json().catch(()=>({})),id=Number(b.id||0),quantity=Number(b.quantity),reason=clean(b.reason,200);
+    const row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=? AND status='in_stand'").bind(id).first();
+    if(!row||!Number.isInteger(quantity)||quantity<0||quantity>100000)return json({error:"حدد كارتلة موجودة بالستاند وعددًا صحيحًا غير سالب"},400);
+    if(quantity===0) await db.prepare("DELETE FROM showroom_stand_inventory WHERE id=? AND status='in_stand'").bind(id).run();
+    else await db.prepare("UPDATE showroom_stand_inventory SET quantity=?,updated_by_id=?,updated_by_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='in_stand'").bind(quantity,user.id,user.name,id).run();
+    await audit("adjust","showroom_stand",id,row.item_name+" — تعديل العدد من "+row.quantity+" إلى "+quantity+(reason?" — "+reason:""));
+    return json({ok:true,quantity});
+  }
   if (request.method === "POST" && path === "/api/showroom/stands/remove") {
     if(!isFullManager && !["showroom","showroom_returns"].includes(user.role))return json({error:"غير مصرح"},403);
     const b=await request.json().catch(()=>({})),id=Number(b.id||0),qty=Math.floor(num(b.quantity,0)),sales=clean(b.salesperson,100),dueAt=clean(b.due_at,40),row=await db.prepare("SELECT * FROM showroom_stand_inventory WHERE id=?").bind(id).first();
