@@ -672,6 +672,34 @@ export async function handleApiRequest(request, env) {
       .bind(user.id, user.name, action, targetType, String(targetId ?? ""), clean(details, 1000)).run();
   };
 
+  if (request.method === "POST" && path === "/api/admin/edit-movement") {
+    if (!isFullManager) return json({error:"تعديل الحركات متاح للإدارة فقط"},403);
+    const b=await request.json().catch(()=>({}));
+    const id=Number(b.id||0), qty=num(b.qty,NaN), permit=clean(b.permission_no,80), salesperson=clean(b.salesperson,100), movementDate=clean(b.movement_date,10), note=clean(b.note,300), reason=clean(b.reason,300);
+    if(!id||!Number.isFinite(qty)||qty<0||!permit||!VALID_SALESPEOPLE.has(salesperson)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate)||!reason) return json({error:"راجع الكمية ورقم الإذن والسيلز والتاريخ وسبب التعديل"},400);
+    const m=await db.prepare("SELECT * FROM movements WHERE id=?").bind(id).first();
+    if(!m)return json({error:"الحركة غير موجودة"},404);
+    const linked=await db.prepare("SELECT id FROM warehouse_events WHERE item_id=? AND permission_no=? LIMIT 1").bind(m.item_id,m.permission_no||"").first();
+    if(linked)return json({error:"هذه الحركة مرتبطة بإذن مخزن؛ عدّل الإذن من سجل حركات المخزن حتى لا يختلف رصيد الدفعات."},409);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(m.item_id).first();
+    if(!item)return json({error:"الصنف المرتبط بالحركة غير موجود"},404);
+    const calc=applyStockMovement({branch_qty:m.before_branch,warehouse_qty:m.before_warehouse},m.type,qty);
+    if(calc.error)return json({error:calc.error},400);
+    const branchShift=num(calc.afterBranch)-num(m.after_branch), warehouseShift=num(calc.afterWarehouse)-num(m.after_warehouse);
+    const later=(await db.prepare("SELECT id,before_branch,after_branch,before_warehouse,after_warehouse FROM movements WHERE item_id=? AND id>? ORDER BY id").bind(m.item_id,id).all()).results||[];
+    for(const x of later){
+      if(num(x.before_branch)+branchShift < -0.0001 || num(x.after_branch)+branchShift < -0.0001 || num(x.before_warehouse)+warehouseShift < -0.0001 || num(x.after_warehouse)+warehouseShift < -0.0001)
+        return json({error:"لا يمكن تعديل الحركة لأن ذلك سيجعل رصيدًا في حركة لاحقة بالسالب. صحّح الحركات الأحدث أولًا."},409);
+    }
+    const nextBranch=num(item.branch_qty)+branchShift, nextWarehouse=num(item.warehouse_qty)+warehouseShift;
+    if(nextBranch < -0.0001 || nextWarehouse < -0.0001)return json({error:"التعديل سيجعل الرصيد الحالي بالسالب"},409);
+    await db.prepare("UPDATE items SET branch_qty=?,warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,nextBranch),Math.max(0,nextWarehouse),item.id).run();
+    await db.prepare("UPDATE movements SET qty=?,after_branch=?,after_warehouse=?,permission_no=?,salesperson=?,movement_date=?,note=? WHERE id=?").bind(calc.qty,calc.afterBranch,calc.afterWarehouse,permit,salesperson,movementDate,note,id).run();
+    for(const x of later) await db.prepare("UPDATE movements SET before_branch=?,after_branch=?,before_warehouse=?,after_warehouse=? WHERE id=?").bind(num(x.before_branch)+branchShift,num(x.after_branch)+branchShift,num(x.before_warehouse)+warehouseShift,num(x.after_warehouse)+warehouseShift,x.id).run();
+    await audit("edit","movement",id,"تعديل حركة الصنف "+item.name+"؛ الكمية "+m.qty+" ← "+calc.qty+"؛ "+reason+"؛ تم تحديث الأرصدة اللاحقة");
+    return json({ok:true,branch_qty:Math.max(0,nextBranch),warehouse_qty:Math.max(0,nextWarehouse)});
+  }
+
   if (request.method === "POST" && path === "/api/admin/delete-movement") {
     if (!isFullManager) return json({error:"الحذف متاح للإدارة فقط"},403);
     const b=await request.json().catch(()=>({})), id=Number(b.id||0), reason=clean(b.reason,300);
