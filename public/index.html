@@ -457,7 +457,7 @@
         <td>${esc(m.permission_no || "—")}</td>
         <td>${esc(m.salesperson || "—")}</td>
         <td>${esc(m.actor_name || m.actor_email)}</td>
-        <td>${esc(m.note || "—")}</td><td>${state.user?.role === "admin" ? '<button type="button" class="danger" data-admin-delete-movement="' + m.id + '">حذف الحركة</button>' : "—"}</td>
+        <td>${esc(m.note || "—")}</td><td>${["admin","stock_manager"].includes(state.user?.role) ? '<button type="button" class="secondary" data-admin-edit-movement="' + m.id + '">تعديل الحركة</button> <button type="button" class="danger" data-admin-delete-movement="' + m.id + '">حذف الحركة</button>' : "—"}</td>
       </tr>`).join("") : `<tr><td colspan="11" class="muted" style="text-align:center;padding:24px">لا توجد حركات مسجلة بعد.</td></tr>`;
     }
 
@@ -847,6 +847,21 @@
       catch(err){notify(err.message);}
     };
     $("movementsBody").onclick=async e=>{
+      const edit=e.target.closest("[data-admin-edit-movement]");
+      if(edit){
+        const m=state.movements.find(x=>x.id===Number(edit.dataset.adminEditMovement));if(!m)return;
+        const qtyText=prompt("الكمية الصحيحة للحركة",String(m.qty));if(qtyText===null)return;
+        const qty=Number(qtyText);if(!Number.isFinite(qty)||qty<0){notify("أدخل كمية صحيحة");return;}
+        const permission_no=prompt("رقم الإذن",m.permission_no||"");if(permission_no===null)return;
+        const salesperson=prompt("اسم السيلز",m.salesperson||"");if(salesperson===null)return;
+        const movement_date=prompt("تاريخ الحركة YYYY-MM-DD",m.movement_date||todayISO());if(movement_date===null)return;
+        const note=prompt("ملاحظات الحركة",m.note||"");if(note===null)return;
+        const reason=prompt("سبب تعديل الحركة");if(!reason)return;
+        if(!confirm("تأكيد تعديل الحركة؟ سيتم تحديث الرصيد وسجل الحركات التابعة حسابيًا."))return;
+        try{await api("/api/admin/edit-movement",{id:m.id,qty,permission_no,salesperson,movement_date,note,reason});notify("تم تعديل الحركة وتحديث الرصيد");await loadDashboard();}
+        catch(err){notify(err.message);}
+        return;
+      }
       const b=e.target.closest("[data-admin-delete-movement]");if(!b)return;
       const reason=prompt("اكتب سبب حذف الحركة");
       if(!reason)return;
