@@ -911,17 +911,18 @@ export async function handleApiRequest(request, env) {
     const b=await request.json().catch(()=>({})),id=Number(b.id||0),reason=clean(b.reason,300);
     if(!id||!reason)return json({error:"حدد الدفعة وسبب الحذف"},400);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=?").bind(id).first();if(!lot)return json({error:"الدفعة غير موجودة"},404);
-    const ev=await db.prepare("SELECT * FROM warehouse_events WHERE lot_id=? ORDER BY id").bind(id).all(),events=ev.results||[];
-    if(events.length!==1||events[0].event_type!=="inbound")return json({error:"لا يمكن حذف دفعة تم القص أو الصرف أو إرجاع جزء منها. عالج الحركات التابعة أولًا."},409);
-    const loan=await db.prepare("SELECT id FROM warehouse_cartela_loans WHERE lot_id=? LIMIT 1").bind(id).first();if(loan)return json({error:"لا يمكن حذف دفعة مرتبطة بإعارة كارتلة"},409);
+    const loan=await db.prepare("SELECT id FROM warehouse_cartela_loans WHERE lot_id=? AND status='out' LIMIT 1").bind(id).first();
+    if(loan)return json({error:"لا يمكن حذف دفعة كارتلة معارة حاليًا؛ أعدها أولًا"},409);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();if(!item)return json({error:"الصنف غير موجود"},404);
-    const roll=["fabric_roll","cut_return"].includes(lot.stock_type),amount=roll?Number(lot.length_cm||0)/100:Number(lot.quantity||0),next=Number((num(item.warehouse_qty)-amount).toFixed(2));
-    if(next< -0.0001)return json({error:"لا يمكن الحذف لأن رصيد الصنف أقل من كمية الدفعة"},409);
-    await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,next),item.id).run();
+    const before=num(item.warehouse_qty);
     await db.prepare("DELETE FROM warehouse_events WHERE lot_id=?").bind(id).run();
     await db.prepare("DELETE FROM warehouse_lots WHERE id=?").bind(id).run();
-    await audit("delete","warehouse_lot",id,"حذف دفعة "+item.name+" وإذنها؛ الكمية "+amount+"؛ "+reason);
-    return json({ok:true,warehouse_qty:Math.max(0,next)});
+    const remaining=await db.prepare("SELECT COALESCE(SUM(CASE WHEN stock_type IN ('fabric_roll','cut_return') THEN length_cm/100.0 ELSE quantity END),0) AS total FROM warehouse_lots WHERE item_id=?").bind(item.id).first();
+    const next=Number(num(remaining?.total).toFixed(2));
+    await db.prepare("UPDATE items SET warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(next,item.id).run();
+    await db.prepare("DELETE FROM movements WHERE item_id=? AND permission_no=? AND type IN ('in_warehouse','sale_warehouse')").bind(item.id,lot.permission_no).run();
+    await audit("delete","warehouse_lot",id,"حذف دفعة "+item.name+" وإعادة احتساب الرصيد من الدفعات المتبقية؛ "+before+" ← "+next+"؛ "+reason);
+    return json({ok:true,warehouse_qty:next,reconciled:true});
   }
 
   if (request.method === "POST" && path === "/api/warehouse/inbound") {
@@ -1139,7 +1140,10 @@ export async function handleApiRequest(request, env) {
     const b=await request.json().catch(()=>({})),id=Number(b.lot_id||0),cm=Math.floor(num(b.length_cm,0)),permit=clean(b.permission_no,80),sales=clean(b.salesperson,100);
     const lot=await db.prepare("SELECT * FROM warehouse_lots WHERE id=? AND stock_type IN ('fabric_roll','cut_return')").bind(id).first();
     if(!lot||cm<=0||cm>Number(lot.length_cm)||!permit||!sales)return json({error:"طول القص أو بيانات الإذن غير صحيحة"},400);
+    const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(lot.item_id).first();
+    if(!item||num(item.warehouse_qty)+0.0001<cm/100)return json({error:"رصيد المخزن الإجمالي لا يكفي للقص؛ راجع رصيد الدفعات أولًا"},409);
     await db.prepare("UPDATE warehouse_lots SET length_cm=length_cm-?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cm,id).run();
+    await db.prepare("UPDATE items SET warehouse_qty=MAX(0,warehouse_qty-?),updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(cm/100,item.id).run();
     await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'cut',?,?,?,?,?,?)").bind(id,lot.item_id,cm,permit,sales,user.id,user.name,clean(b.note,300)).run();
     const rem=Number(lot.length_cm)-cm;return json({ok:true,remaining_cm:rem,remaining_m:Math.floor(rem/100),remaining_remainder_cm:rem%100});
   }
