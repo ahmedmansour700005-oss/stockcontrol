@@ -193,5 +193,5 @@ test("warehouse roll inbound and cut keep aggregate meters in sync with centimet
   assert.match(worker, /const added=\["fabric_roll","cut_return"\]\.includes\(type\)\?cm\/100:qty/);
   assert.match(worker, /before-cm\/100/);
   assert.match(worker, /num\(item\.warehouse_qty\)\+restoreCm\/100/);
-  assert.match(worker, /inboundQty=\["fabric_roll","cut_return"\]\.includes\(lot\.stock_type\)\?num\(ev\.length_cm\)\/100:num\(ev\.quantity\)/);
+  assert.match(worker, /SUM\(CASE WHEN stock_type IN \(\x27fabric_roll\x27,\x27cut_return\x27\) THEN length_cm\/100\.0 ELSE quantity END\)/);
 });
