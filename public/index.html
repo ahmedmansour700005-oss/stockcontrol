@@ -1085,7 +1085,7 @@
 
     async function loadManagementExtras(){
       const r=await api("/api/management/overview"),t=r.totals;
-      const cards=[["الأصناف",t.items],["رصيد الفرع",t.branch],["رصيد المخزن",t.warehouse],["كارتلات بالخارج",t.outCartelas],["حركات اليوم",t.movementsToday],["مرتجعات معلقة",t.pendingReturns],["جرد بانتظار الاعتماد",t.pendingStocktakes],["كارتلات متأخرة",t.overdueCartelas]];
+      const cards=[["الأصناف",t.items],["رصيد الفرع",t.branch],["رصيد القماش بالمخزن",t.warehouseFabric],["رصيد الكارتلات بالمخزن",t.warehouseCartelas],["كارتلات بالخارج",t.outCartelas],["حركات اليوم",t.movementsToday],["مرتجعات معلقة",t.pendingReturns],["جرد بانتظار الاعتماد",t.pendingStocktakes],["كارتلات متأخرة",t.overdueCartelas]];
       $("managementKpis").innerHTML=cards.map(x=>'<div class="kpi"><small>'+esc(x[0])+'</small><strong>'+esc(x[1])+'</strong></div>').join("");
       $("managementAlerts").innerHTML=r.lowStock.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.sku)+'</td><td>'+esc(x.branch_qty)+'</td><td>'+(Number(x.branch_qty)<=0?'ناقص':'متوفر')+'</td><td>'+esc(x.warehouse_qty)+'</td><td>'+(Number(x.warehouse_qty)<=0?'ناقص':'متوفر')+'</td></tr>').join("")||'<tr><td colspan="6">لا توجد نواقص</td></tr>';
     }
