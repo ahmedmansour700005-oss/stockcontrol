@@ -192,6 +192,6 @@ test("warehouse roll inbound and cut keep aggregate meters in sync with centimet
   const worker = await (await import("node:fs/promises")).readFile(new URL("../public/_worker.js", import.meta.url), "utf8");
   assert.match(worker, /const added=\["fabric_roll","cut_return"\]\.includes\(type\)\?cm\/100:qty/);
   assert.match(worker, /before-cm\/100/);
-  assert.match(worker, /before\+restoreCm\/100/);
+  assert.match(worker, /num\(item\.warehouse_qty\)\+restoreCm\/100/);
   assert.match(worker, /inboundQty=\["fabric_roll","cut_return"\]\.includes\(lot\.stock_type\)\?num\(ev\.length_cm\)\/100:num\(ev\.quantity\)/);
 });
