@@ -395,7 +395,7 @@ export async function handleApiRequest(request, env) {
   if (request.method === "GET" && path === "/api/dashboard") {
     const items = (await db.prepare("SELECT * FROM items ORDER BY updated_at DESC, id DESC").all()).results || [];
     const movements = (await db.prepare(
-      "SELECT m.*, i.name AS item_name, i.sku AS item_sku, i.unit AS item_unit FROM movements m LEFT JOIN items i ON i.id=m.item_id ORDER BY m.id DESC LIMIT 120"
+      "SELECT m.*, i.name AS item_name, i.sku AS item_sku, i.unit AS item_unit, i.color AS item_color FROM movements m LEFT JOIN items i ON i.id=m.item_id ORDER BY m.id DESC LIMIT 120"
     ).all()).results || [];
     const users = isFullManager
       ? (await db.prepare("SELECT u.id,u.email,u.name,COALESCE(NULLIF(us.assigned_role, ''),u.role) AS role,u.active,u.created_at FROM users u LEFT JOIN user_security us ON us.user_id=u.id ORDER BY u.id ASC").all()).results || []
