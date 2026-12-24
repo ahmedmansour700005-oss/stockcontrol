@@ -728,13 +728,34 @@ export async function handleApiRequest(request, env) {
     if(linked)return json({error:"هذه الحركة مرتبطة بإذن مخزن. احذف الإذن من سجل حركات المخزن حتى يتم تصحيح الرصيد والدفعة معًا."},409);
     const item=await db.prepare("SELECT * FROM items WHERE id=?").bind(m.item_id).first();
     if(!item)return json({error:"الصنف المرتبط بالحركة غير موجود"},404);
-    const branchDelta=num(m.after_branch)-num(m.before_branch), warehouseDelta=num(m.after_warehouse)-num(m.before_warehouse);
-    const nextBranch=num(item.branch_qty)-branchDelta, nextWarehouse=num(item.warehouse_qty)-warehouseDelta;
-    if(nextBranch < -0.0001 || nextWarehouse < -0.0001)return json({error:"لا يمكن عكس الحركة لأن الرصيد الحالي لا يسمح بذلك. راجع الحركات الأحدث أولًا."},409);
-    await db.prepare("UPDATE items SET branch_qty=?,warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.max(0,nextBranch),Math.max(0,nextWarehouse),item.id).run();
-    await db.prepare("DELETE FROM movements WHERE id=?").bind(id).run();
-    await audit("delete","movement",id,"حذف حركة "+m.type+" للصنف #"+m.item_id+" — "+reason+"؛ تم عكس أثرها على الرصيد");
-    return json({ok:true});
+
+    // Rebuild the movement chain from the balance immediately before this movement.
+    // This avoids applying an old movement's delta directly to today's balance.
+    const later=(await db.prepare("SELECT * FROM movements WHERE item_id=? AND id>? ORDER BY id ASC").bind(m.item_id,id).all()).results||[];
+    const eventRows=(await db.prepare("SELECT permission_no FROM warehouse_events WHERE item_id=?").bind(m.item_id).all()).results||[];
+    const linkedPermits=new Set(eventRows.map(x=>String(x.permission_no||"")));
+    if(later.some(x=>linkedPermits.has(String(x.permission_no||""))))
+      return json({error:"توجد حركات أحدث مرتبطة بدفعات أو أذون مخزن. احذف أو صحّح الإذن المرتبط أولًا حتى لا يختلف رصيد الدفعات عن رصيد المخزن."},409);
+
+    let replay={branch_qty:num(m.before_branch),warehouse_qty:num(m.before_warehouse)};
+    const rebuilt=[];
+    for(const x of later){
+      const calc=applyStockMovement(replay,x.type,x.qty);
+      if(calc.error)
+        return json({error:"لا يمكن حذف هذه الحركة بأمان لأن الحركة الأحدث رقم "+x.id+" ستصبح غير قابلة للتنفيذ بعد الحذف: "+calc.error+". راجع الحركات الأحدث أو احذف الحركة التابعة أولًا."},409);
+      rebuilt.push({id:x.id,...calc});
+      replay={branch_qty:calc.afterBranch,warehouse_qty:calc.afterWarehouse};
+    }
+    const statements=[
+      db.prepare("DELETE FROM movements WHERE id=?").bind(id),
+      ...rebuilt.map(x=>db.prepare("UPDATE movements SET before_branch=?,after_branch=?,before_warehouse=?,after_warehouse=? WHERE id=?")
+        .bind(x.beforeBranch,x.afterBranch,x.beforeWarehouse,x.afterWarehouse,x.id)),
+      db.prepare("UPDATE items SET branch_qty=?,warehouse_qty=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(replay.branch_qty,replay.warehouse_qty,item.id)
+    ];
+    await db.batch(statements);
+    await audit("delete","movement",id,"حذف حركة "+m.type+" للصنف #"+m.item_id+" — "+reason+"؛ أعيد احتساب الحركات الأحدث ورصيد الصنف");
+    return json({ok:true,branch_qty:replay.branch_qty,warehouse_qty:replay.warehouse_qty,updated_movements:rebuilt.length});
   }
 
   if (request.method === "POST" && path === "/api/admin/delete-warehouse-event") {
