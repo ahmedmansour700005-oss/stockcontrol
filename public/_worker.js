@@ -344,13 +344,14 @@ export async function handleApiRequest(request, env) {
 
   if (request.method === "GET" && path === "/api/management/overview") {
     if(!isFullManager)return json({error:"غير مصرح"},403);
-    const items=(await db.prepare("SELECT id,sku,name,branch_qty,warehouse_qty,min_branch_qty,min_warehouse_qty FROM items ORDER BY name").all()).results||[];
+    const items=(await db.prepare("SELECT id,sku,name,category,stock_category,branch_qty,warehouse_qty,min_branch_qty,min_warehouse_qty FROM items ORDER BY name").all()).results||[];
+    const isCartelaItem=x=>(x.stock_category||(x.category==="كارتلات"?"cartelas":"full_rolls"))==="cartelas";
     const pending=Number((await db.prepare("SELECT COUNT(*) n FROM returns WHERE status='pending'").first())?.n||0);
     const stocktakes=Number((await db.prepare("SELECT COUNT(*) n FROM stocktake_sessions WHERE status='pending'").first())?.n||0);
     const overdue=Number((await db.prepare("SELECT COUNT(*) n FROM cartela_loans WHERE status='borrowed' AND due_at<>'' AND due_at<date('now')").first())?.n||0);
     const out=Number((await db.prepare("SELECT COALESCE(SUM(quantity),0) n FROM warehouse_cartela_loans WHERE status='out'").first())?.n||0);
     const today=Number((await db.prepare("SELECT COUNT(*) n FROM movements WHERE date(created_at)=date('now')").first())?.n||0);
-    return json({totals:{items:items.length,branch:items.reduce((s,x)=>s+num(x.branch_qty),0),warehouse:items.reduce((s,x)=>s+num(x.warehouse_qty),0),outCartelas:out,movementsToday:today,pendingReturns:pending,pendingStocktakes:stocktakes,overdueCartelas:overdue},lowStock:items.filter(x=>num(x.warehouse_qty)<=0)});
+    return json({totals:{items:items.length,branch:items.reduce((s,x)=>s+num(x.branch_qty),0),warehouseFabric:items.filter(x=>!isCartelaItem(x)).reduce((s,x)=>s+num(x.warehouse_qty),0),warehouseCartelas:items.filter(isCartelaItem).reduce((s,x)=>s+num(x.warehouse_qty),0),outCartelas:out,movementsToday:today,pendingReturns:pending,pendingStocktakes:stocktakes,overdueCartelas:overdue},lowStock:items.filter(x=>!isCartelaItem(x)&&num(x.warehouse_qty)<=0)});
   }
   if (request.method === "GET" && path === "/api/stocktake") {
     if(!isFullManager)return json({error:"الجرد متاح للإدارة فقط"},403);
