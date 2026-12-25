@@ -195,3 +195,16 @@ test("warehouse roll inbound and cut keep aggregate meters in sync with centimet
   assert.match(worker, /num\(item\.warehouse_qty\)\+restoreCm\/100/);
   assert.match(worker, /SUM\(CASE WHEN stock_type IN \(\x27fabric_roll\x27,\x27cut_return\x27\) THEN length_cm\/100\.0 ELSE quantity END\)/);
 });
+
+
+test("cut-fabric item intake keeps separate piece lots under one item and exposes notes in inventory UI", async () => {
+  const fs = await import("node:fs/promises");
+  const worker = await fs.readFile(new URL("../public/_worker.js", import.meta.url), "utf8");
+  const html = await fs.readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(worker, /const piecesToSave=stockCategory==="cut_fabric"&&initialPieces\.length\?initialPieces/);
+  assert.match(worker, /initialPieces\.reduce\(\(sum,p\)=>sum\+p\.m\*100\+p\.cm,0\)/);
+  assert.match(html, /mInitialCutPieces/);
+  assert.match(html, /initial_pieces:/);
+  assert.match(html, /<th>الملاحظات<\/th>/);
+  assert.match(html, /esc\(x\.notes\|\|"—"\)/);
+});
