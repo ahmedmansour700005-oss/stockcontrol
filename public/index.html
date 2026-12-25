@@ -210,6 +210,7 @@
                 <th>اسم الصنف</th>
                 <th>التصنيف</th>
                 <th>اللون</th>
+                <th>الملاحظات</th>
                 <th>رصيد الفرع</th>
                 <th>رصيد المخزن</th>
                 <th>الإجمالي</th>
@@ -432,6 +433,7 @@
           <td><b>${esc(x.name)}</b></td>
           <td>${esc(x.category)}</td>
           <td>${esc(x.color||"—")}</td>
+          <td style="min-width:180px;white-space:normal">${esc(x.notes||"—")}</td>
           <td><b>${x.branch_qty}</b> ${esc(x.unit)}</td>
           <td><b>${x.warehouse_qty}</b> ${esc(x.unit)}</td>
           <td><b>${total}</b> ${esc(x.unit)}</td>
@@ -681,7 +683,7 @@
           <div><label>التصنيف</label><select id="mCat">${["ستائر","بلاك أوت","شيفون وتول","قماش تنجيد","كارتلات","إكسسوار ستائر","أخرى"].map(c => `<option value="${c}" ${x.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
           <div><label>اللون</label><input id="mColor" value="${esc(x.color)}"></div>
           <div><label>الوحدة</label><select id="mUnit">${["متر","رول","قطعة"].map(u => `<option value="${u}" ${x.unit===u?"selected":""}>${u}</option>`).join("")}</select></div>
-          ${item ? `` : `<div style="grid-column:1/-1;border:1px solid var(--border);border-radius:10px;padding:12px"><strong>الرصيد الافتتاحي بالمخزن</strong><div id="mInitialRollFields" class="form-grid" style="margin-top:8px"><div><label>المتر</label><input id="mInitialM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمتر (0–99)</label><input id="mInitialCm" type="number" min="0" max="99" step="1" value="0"></div></div><div id="mInitialQtyFields" class="form-grid hidden" style="margin-top:8px"><div><label>عدد القطع / الكارتلات</label><input id="mInitialQty" type="number" min="0" step="1" value="0"></div></div><div class="muted">الأتواب وقماش التقطيع بالمتر والسم، والكارتلات بالعدد.</div></div>`}
+          ${item ? `` : `<div style="grid-column:1/-1;border:1px solid var(--border);border-radius:10px;padding:12px"><strong>الرصيد الافتتاحي بالمخزن</strong><div id="mInitialRollFields" class="form-grid" style="margin-top:8px"><div><label>المتر</label><input id="mInitialM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمتر (0–99)</label><input id="mInitialCm" type="number" min="0" max="99" step="1" value="0"></div></div><div id="mInitialCutPieces" class="hidden" style="margin-top:10px"><strong>تفاصيل قطع قماش التقطيع</strong><div id="mInitialPiecesList" style="display:grid;gap:8px;margin-top:8px"></div><button type="button" class="secondary" id="mAddInitialPiece" style="margin-top:8px">+ إضافة قطعة أخرى</button><div class="muted">كل قطعة لها طول مستقل، وسيتم جمع الأطوال في رصيد الصنف الواحد.</div></div><div id="mInitialQtyFields" class="form-grid hidden" style="margin-top:8px"><div><label>عدد القطع / الكارتلات</label><input id="mInitialQty" type="number" min="0" step="1" value="0"></div></div><div class="muted">الأتواب وقماش التقطيع بالمتر والسم، والكارتلات بالعدد.</div></div>`}
 
           <div style="grid-column:1/-1"><label>ملاحظات</label><input id="mNotes" value="${esc(x.notes)}"></div>
           <div class="row" style="grid-column:1/-1;justify-content:flex-end;margin-top:6px">
@@ -691,7 +693,8 @@
         </form>
       `);
       $("mCancel").onclick = closeModal;
-      const updateInitialFields=()=>{const measured=["full_rolls","cut_fabric"].includes($("mStockCategory").value);if($("mInitialRollFields"))$("mInitialRollFields").classList.toggle("hidden",!measured);if($("mInitialQtyFields"))$("mInitialQtyFields").classList.toggle("hidden",measured);}; $("mStockCategory").onchange=updateInitialFields; updateInitialFields();
+      const addInitialPiece=()=>{const row=document.createElement("div");row.className="cut-piece-row form-grid";row.style.cssText="border:1px solid var(--border);border-radius:10px;padding:10px;align-items:end";row.innerHTML=`<div><label>المتر</label><input class="mPieceM" type="number" min="0" step="1" value="0"></div><div><label>السنتيمتر (0–99)</label><input class="mPieceCm" type="number" min="0" max="99" step="1" value="0"></div><div><button type="button" class="danger mRemovePiece">حذف القطعة</button></div>`;row.querySelector(".mRemovePiece").onclick=()=>{if(document.querySelectorAll(".cut-piece-row").length>1)row.remove();else{row.querySelector(".mPieceM").value=0;row.querySelector(".mPieceCm").value=0;}};$("mInitialPiecesList").appendChild(row);};
+      const updateInitialFields=()=>{const category=$("mStockCategory").value,measured=["full_rolls","cut_fabric"].includes(category);if($("mInitialRollFields"))$("mInitialRollFields").classList.toggle("hidden",!measured||category==="cut_fabric");if($("mInitialCutPieces"))$("mInitialCutPieces").classList.toggle("hidden",category!=="cut_fabric");if($("mInitialQtyFields"))$("mInitialQtyFields").classList.toggle("hidden",measured);}; $("mStockCategory").onchange=updateInitialFields; if($("mAddInitialPiece"))$("mAddInitialPiece").onclick=addInitialPiece; addInitialPiece(); updateInitialFields();
       $("mName").onchange = () => { const hit=(state.catalog||[]).find(c=>c.name.toLocaleLowerCase() === $("mName").value.trim().toLocaleLowerCase()); if(hit){ $("mName").value=hit.name; $("mCat").value=hit.category==="تنجيد"?"قماش تنجيد":hit.category==="ستاير"?"ستائر":"كارتلات"; } };
       $("itemModalForm").onsubmit = async e => {
         e.preventDefault();
@@ -705,8 +708,9 @@
             color: $("mColor").value,
             unit: $("mUnit").value,
             branch_qty: item ? item.branch_qty : 0,
-            initial_length_m: item ? 0 : Number($("mInitialM")?.value || 0),
-            initial_length_cm: item ? 0 : Number($("mInitialCm")?.value || 0),
+            initial_length_m: item || $("mStockCategory").value==="cut_fabric" ? 0 : Number($("mInitialM")?.value || 0),
+            initial_length_cm: item || $("mStockCategory").value==="cut_fabric" ? 0 : Number($("mInitialCm")?.value || 0),
+            initial_pieces: item || $("mStockCategory").value!=="cut_fabric" ? [] : Array.from(document.querySelectorAll(".cut-piece-row")).map(row=>({length_m:Number(row.querySelector(".mPieceM").value||0),length_cm:Number(row.querySelector(".mPieceCm").value||0)})),
             initial_quantity: item ? 0 : Number($("mInitialQty")?.value || 0),
             min_branch_qty: 0,
             min_warehouse_qty: 0,
