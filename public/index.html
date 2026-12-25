@@ -3,6 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <title>StockControl — إدارة استوك الفرع والمخزن</title>
   <style>
     :root {
@@ -1139,6 +1145,14 @@
         } catch (err) { notify(err.message); }
       };
     };
+
+    // Register the app service worker on every visit so Chrome can offer installation.
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" })
+          .catch(err => console.warn("StockControl service worker registration failed:", err));
+      }, { once: true });
+    }
 
     (async () => {
       try {
