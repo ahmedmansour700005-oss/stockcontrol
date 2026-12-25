@@ -465,7 +465,7 @@ export async function handleApiRequest(request, env) {
     const initialLengthM = Math.floor(Math.max(0, num(body.initial_length_m, 0)));
     const initialLengthCm = Math.floor(Math.max(0, num(body.initial_length_cm, 0)));
     if (initialLengthCm > 99) return json({ error: "السنتيمترات يجب أن تكون من 0 إلى 99" }, 400);
-    const initialPieces = stockCategory==="cut_fabric" && Array.isArray(body.initial_pieces) ? body.initial_pieces.map(p=>({m:Math.floor(Math.max(0,num(p?.length_m,0))),cm:Math.floor(Math.max(0,num(p?.length_cm,0)))})) : [];
+    const initialPieces = stockCategory==="cut_fabric" && Array.isArray(body.initial_pieces) ? body.initial_pieces.map(p=>({m:Math.floor(Math.max(0,num(p?.length_m,0))),cm:Math.floor(Math.max(0,num(p?.length_cm,0)))})).filter(p=>p.m*100+p.cm>0) : [];
     if(initialPieces.some(p=>p.cm>99)) return json({error:"سنتيمترات كل قطعة يجب أن تكون من 0 إلى 99"},400);
     const initialLengthTotalCm = stockCategory==="cut_fabric" && Array.isArray(body.initial_pieces) ? initialPieces.reduce((sum,p)=>sum+p.m*100+p.cm,0) : initialLengthM * 100 + initialLengthCm;
     const hasInitialLength = body.initial_length_m !== undefined || body.initial_length_cm !== undefined || (stockCategory==="cut_fabric" && Array.isArray(body.initial_pieces));
