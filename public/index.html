@@ -213,6 +213,7 @@
                 <th>الملاحظات</th>
                 <th>رصيد الفرع</th>
                 <th>رصيد المخزن</th>
+                <th>عدد القطع / الأتواب</th>
                 <th>الإجمالي</th>
                 <th>الحالة</th>
                 <th>إجراءات سريعة</th>
@@ -436,6 +437,7 @@
           <td style="min-width:180px;white-space:normal">${esc(x.notes||"—")}</td>
           <td><b>${x.branch_qty}</b> ${esc(x.unit)}</td>
           <td><b>${x.warehouse_qty}</b> ${esc(x.unit)}</td>
+          <td><b>${(state.lots||[]).filter(l=>Number(l.item_id)===Number(x.id)&&(["cut_fabric","full_rolls"].includes(x.stock_category)?(x.stock_category==="cut_fabric"?l.stock_type==="cut_return":l.stock_type==="fabric_roll"):false)&&Number(l.length_cm)>0).length}</b></td>
           <td><b>${total}</b> ${esc(x.unit)}</td>
           <td>${statusBadge}</td>
           <td class="row" style="gap:6px">
