@@ -465,8 +465,10 @@ export async function handleApiRequest(request, env) {
     const initialLengthM = Math.floor(Math.max(0, num(body.initial_length_m, 0)));
     const initialLengthCm = Math.floor(Math.max(0, num(body.initial_length_cm, 0)));
     if (initialLengthCm > 99) return json({ error: "السنتيمترات يجب أن تكون من 0 إلى 99" }, 400);
-    const initialLengthTotalCm = initialLengthM * 100 + initialLengthCm;
-    const hasInitialLength = body.initial_length_m !== undefined || body.initial_length_cm !== undefined;
+    const initialPieces = stockCategory==="cut_fabric" && Array.isArray(body.initial_pieces) ? body.initial_pieces.map(p=>({m:Math.floor(Math.max(0,num(p?.length_m,0))),cm:Math.floor(Math.max(0,num(p?.length_cm,0)))})) : [];
+    if(initialPieces.some(p=>p.cm>99)) return json({error:"سنتيمترات كل قطعة يجب أن تكون من 0 إلى 99"},400);
+    const initialLengthTotalCm = stockCategory==="cut_fabric" && Array.isArray(body.initial_pieces) ? initialPieces.reduce((sum,p)=>sum+p.m*100+p.cm,0) : initialLengthM * 100 + initialLengthCm;
+    const hasInitialLength = body.initial_length_m !== undefined || body.initial_length_cm !== undefined || (stockCategory==="cut_fabric" && Array.isArray(body.initial_pieces));
     const warehouseQty = ["full_rolls","cut_fabric"].includes(stockCategory) ? (hasInitialLength ? initialLengthTotalCm / 100 : Math.max(0,num(body.warehouse_qty,0))) : Math.max(0,num(body.initial_quantity,body.warehouse_qty||0));
     const minBranch = Math.max(0, num(body.min_branch_qty, 10));
     const minWarehouse = Math.max(0, num(body.min_warehouse_qty, 20));
@@ -501,9 +503,13 @@ export async function handleApiRequest(request, env) {
         await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,0,'إضافة على صنف موجود','',?,?,?)").bind(lotId,duplicate.id,addQty,user.id,user.name,"زيادة رصيد على الصنف الموجود").run();
       }
       if(["full_rolls","cut_fabric"].includes(stockCategory)&&initialLengthTotalCm>0){
-        const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'إضافة على صنف موجود','',0,?,?,?)").bind(duplicate.id,stockCategory==="cut_fabric"?"cut_return":"fabric_roll",initialLengthTotalCm,user.id,user.name).run();
-        const lotId=Number(lr.meta?.last_row_id||0);
-        await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'إضافة على صنف موجود','',?,?,?)").bind(lotId,duplicate.id,initialLengthTotalCm,user.id,user.name,'زيادة رصيد على الصنف الموجود').run();
+        const piecesToSave=stockCategory==="cut_fabric"&&initialPieces.length?initialPieces:[{m:0,cm:initialLengthTotalCm}];
+        for(const piece of piecesToSave){
+          const pieceCm=piece.m*100+piece.cm;
+          const lr=await db.prepare("INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'إضافة على صنف موجود','',0,?,?,?)").bind(duplicate.id,stockCategory==="cut_fabric"?"cut_return":"fabric_roll",pieceCm,user.id,user.name).run();
+          const lotId=Number(lr.meta?.last_row_id||0);
+          await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'إضافة على صنف موجود','',?,?,?)").bind(lotId,duplicate.id,pieceCm,user.id,user.name,"إضافة قطعة جديدة للصنف الموجود").run();
+        }
       }
       if(addQty>0){
         const before=num(duplicate.warehouse_qty),after=Number((before+addQty).toFixed(2));
@@ -526,13 +532,17 @@ export async function handleApiRequest(request, env) {
         await db.prepare("INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',?,0,'رصيد افتتاحي','',?,?,?)").bind(lotId,newId,warehouseQty,user.id,user.name,"رصيد افتتاحي عند إنشاء الصنف").run();
       }
       if (newId && initialLengthTotalCm > 0) {
-        const lotResult = await db.prepare(
-          "INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'رصيد افتتاحي','',0,?,?,?)"
-        ).bind(newId, stockCategory==="cut_fabric"?"cut_return":"fabric_roll", initialLengthTotalCm, user.id, user.name).run();
-        const lotId = Number(lotResult.meta?.last_row_id || 0);
-        await db.prepare(
-          "INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'رصيد افتتاحي','',?,?,?)"
-        ).bind(lotId,newId,initialLengthTotalCm,user.id,user.name,"رصيد افتتاحي عند إنشاء الصنف").run();
+        const piecesToSave=stockCategory==="cut_fabric"&&initialPieces.length?initialPieces:[{m:0,cm:initialLengthTotalCm}];
+        for(const piece of piecesToSave){
+          const pieceCm=piece.m*100+piece.cm;
+          const lotResult = await db.prepare(
+            "INSERT INTO warehouse_lots(item_id,stock_type,permission_no,salesperson,quantity,length_cm,created_by_id,created_by_name) VALUES(?,?,'رصيد افتتاحي','',0,?,?,?)"
+          ).bind(newId, stockCategory==="cut_fabric"?"cut_return":"fabric_roll", pieceCm, user.id, user.name).run();
+          const lotId = Number(lotResult.meta?.last_row_id || 0);
+          await db.prepare(
+            "INSERT INTO warehouse_events(lot_id,item_id,event_type,quantity,length_cm,permission_no,salesperson,actor_id,actor_name,note) VALUES(?,?,'inbound',0,?,'رصيد افتتاحي','',?,?,?)"
+          ).bind(lotId,newId,pieceCm,user.id,user.name,stockCategory==="cut_fabric"?"إضافة قطعة تقطيع عند إنشاء الصنف":"رصيد افتتاحي عند إنشاء الصنف").run();
+        }
       }
       if (newId && (branchQty > 0 || warehouseQty > 0)) {
         await db.prepare(
